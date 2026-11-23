@@ -25,23 +25,40 @@ internal sealed class ConfigService
 
     public async Task SetDebugLoggingAsync(bool enabled, CancellationToken cancellationToken = default)
     {
+        await WriteGate.WaitAsync(cancellationToken);
         try
         {
-            await UpdateAsync(config => config.DebugLogging = enabled, cancellationToken);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            await WriteGate.WaitAsync(cancellationToken);
             try
             {
-                var local = await ReadDocumentAsync(ManagerPaths.LocalSettingsPath, cancellationToken) ?? new JsonObject();
-                local["debug_logging"] = enabled;
+                await UpdateStoredConfigAsync(config => config.DebugLogging = enabled, cancellationToken);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                var fallback = await ReadDocumentAsync(ManagerPaths.LocalSettingsPath, cancellationToken) ?? new JsonObject();
+                fallback["debug_logging"] = enabled;
+                await WriteDocumentAsync(ManagerPaths.LocalSettingsPath, fallback, cancellationToken);
+                return;
+            }
+
+            JsonObject? local;
+            try
+            {
+                local = await ReadDocumentAsync(ManagerPaths.LocalSettingsPath, cancellationToken);
+            }
+            catch (JsonException ex)
+            {
+                App.Logger.Warning($"Could not reconcile invalid local settings; the shared setting was saved: {ex.Message}");
+                return;
+            }
+
+            if (local is not null && local.Remove("debug_logging"))
+            {
                 await WriteDocumentAsync(ManagerPaths.LocalSettingsPath, local, cancellationToken);
             }
-            finally
-            {
-                WriteGate.Release();
-            }
+        }
+        finally
+        {
+            WriteGate.Release();
         }
     }
 
@@ -51,34 +68,41 @@ internal sealed class ConfigService
         await WriteGate.WaitAsync(cancellationToken);
         try
         {
-            // Writers read stored values only, and never replace an unreadable document with defaults.
-            var document = await ReadDocumentAsync(ManagerPaths.ConfigPath, cancellationToken)
-                ?? JsonSerializer.SerializeToNode(new AgentConfig(), AppJsonContext.Default.AgentConfig)!.AsObject();
-            var config = Normalize(document.Deserialize(AppJsonContext.Default.AgentConfig)!);
-            if (canUpdate is not null && !canUpdate(config))
-            {
-                return config;
-            }
-
-            var before = JsonSerializer.SerializeToNode(config, AppJsonContext.Default.AgentConfig)!.AsObject();
-            update(config);
-            var after = JsonSerializer.SerializeToNode(config, AppJsonContext.Default.AgentConfig)!.AsObject();
-            // Preserve unknown and unmodified stored values, including values normalized only for display.
-            foreach (var field in before)
-            {
-                if (!after.ContainsKey(field.Key)) document.Remove(field.Key);
-            }
-            foreach (var field in after)
-            {
-                if (!JsonNode.DeepEquals(before[field.Key], field.Value)) document[field.Key] = field.Value?.DeepClone();
-            }
-            await WriteDocumentAsync(ManagerPaths.ConfigPath, document, cancellationToken);
-            return config;
+            return await UpdateStoredConfigAsync(update, cancellationToken, canUpdate);
         }
         finally
         {
             WriteGate.Release();
         }
+    }
+
+    // The caller holds WriteGate, including when it needs to reconcile a local override.
+    private static async Task<AgentConfig> UpdateStoredConfigAsync(Action<AgentConfig> update,
+        CancellationToken cancellationToken, Func<AgentConfig, bool>? canUpdate = null)
+    {
+        // Writers read stored values only, and never replace an unreadable document with defaults.
+        var document = await ReadDocumentAsync(ManagerPaths.ConfigPath, cancellationToken)
+            ?? JsonSerializer.SerializeToNode(new AgentConfig(), AppJsonContext.Default.AgentConfig)!.AsObject();
+        var config = Normalize(document.Deserialize(AppJsonContext.Default.AgentConfig)!);
+        if (canUpdate is not null && !canUpdate(config))
+        {
+            return config;
+        }
+
+        var before = JsonSerializer.SerializeToNode(config, AppJsonContext.Default.AgentConfig)!.AsObject();
+        update(config);
+        var after = JsonSerializer.SerializeToNode(config, AppJsonContext.Default.AgentConfig)!.AsObject();
+        // Preserve unknown and unmodified stored values, including values normalized only for display.
+        foreach (var field in before)
+        {
+            if (!after.ContainsKey(field.Key)) document.Remove(field.Key);
+        }
+        foreach (var field in after)
+        {
+            if (!JsonNode.DeepEquals(before[field.Key], field.Value)) document[field.Key] = field.Value?.DeepClone();
+        }
+        await WriteDocumentAsync(ManagerPaths.ConfigPath, document, cancellationToken);
+        return config;
     }
 
     private static async Task<JsonObject?> ReadDocumentAsync(string path, CancellationToken cancellationToken)
@@ -372,14 +396,9 @@ internal sealed class ConfigService
 
     private static async Task<AgentConfig> ApplyLocalOverridesAsync(AgentConfig config, CancellationToken cancellationToken)
     {
-        if (!File.Exists(ManagerPaths.LocalSettingsPath))
-        {
-            return config;
-        }
-
         try
         {
-            var local = JsonNode.Parse(await File.ReadAllTextAsync(ManagerPaths.LocalSettingsPath, cancellationToken)) as JsonObject;
+            var local = await ReadDocumentAsync(ManagerPaths.LocalSettingsPath, cancellationToken);
             config.DebugLogging = local?["debug_logging"]?.GetValue<bool>() ?? config.DebugLogging;
             return config;
         }
