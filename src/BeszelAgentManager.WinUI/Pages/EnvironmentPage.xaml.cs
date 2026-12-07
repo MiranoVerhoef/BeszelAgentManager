@@ -22,7 +22,7 @@ public sealed partial class EnvironmentPage : Page
         new("EXIT_ON_DNS_ERROR", "exit_on_dns_error", "Exits the agent when Hub DNS lookup fails. Do not combine with manager WebSocket offline backoff."),
         new("INTEL_GPU_DEVICE", "intel_gpu_device", "Device path used by intel_gpu_top for Intel GPU metrics."),
         new("NVML", "nvml", "Enables NVIDIA NVML GPU monitoring when set to true."),
-        new("LHM", "lhm", "Enables LibreHardwareMonitor sensor collection on Windows."),
+        new("LHM", "lhm", "Enables LibreHardwareMonitor sensor collection on Windows. Requires PawnIO 2.0 or newer."),
         new("LOG_LEVEL", "log_level", "Controls agent verbosity, for example info, warn, or debug."),
         new("MEM_CALC", "mem_calc", "Changes how memory usage is calculated."),
         new("NETWORK", "network", "Changes network collection mode."),
@@ -82,6 +82,8 @@ public sealed partial class EnvironmentPage : Page
             return;
         }
 
+        var value = _config.GetEnvironmentValue(_selectedDefinition.ConfigKey);
+        if (!await App.MainWindow.EnsurePawnIoForEnvironmentAsync([$"{name}={value}"])) return;
         _config.EnvActiveNames.Add(name);
         await SaveAndReportAsync($"Environment variable added: {name}");
         RenderRows();
@@ -202,6 +204,7 @@ public sealed partial class EnvironmentPage : Page
         }
 
         var before = GetEnvironmentValue(state);
+        if (!await App.MainWindow.EnsurePawnIoForEnvironmentAsync([$"{state.Name}={textBox.Text.Trim()}"])) return;
         SetEnvironmentValue(state, textBox.Text.Trim());
         textBox.IsReadOnly = true;
         editButton.Content = "Edit";

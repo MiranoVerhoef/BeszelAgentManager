@@ -177,6 +177,19 @@ For Lite, start with clean WinUI and Helper output directories before rebuilding
 installer-dist\BeszelAgentManagerSetup-Lite.exe
 ```
 
+## PawnIO prerequisite
+
+For Windows hardware sensors, `LHM=true` requires **PawnIO 2.0 or newer**.
+The manager checks PawnIO's machine-wide installation registration before enabling
+LHM or installing/applying an LHM-enabled configuration. Missing, outdated or
+unreadable registration blocks that operation and offers the [official PawnIO
+download page](https://pawnio.eu/) and a recheck. Choose the official signed
+edition; administrator approval and a reboot may be required. Driver installation
+is an explicit user action, not an unattended background-service download.
+Registration does not guarantee every sensor works: Windows security policy or
+unsupported hardware can still prevent readings. Other collectors such as NVML
+and SMART are not made dependent on PawnIO. Disabling LHM remains possible.
+
 ## Releasing
 
 Every RC and stable release follows the [release procedure](docs/releasing.md):
