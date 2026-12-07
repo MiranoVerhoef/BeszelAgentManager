@@ -1,4 +1,4 @@
 ## Summary
 
-- Updated version to 4.21.2.
-- Shortened the verified-update confirmation and added a Begin update button.
+- Updated version to 4.21.3.
+- Added PawnIO prerequisite checks and installation guidance for LHM sensor collection.

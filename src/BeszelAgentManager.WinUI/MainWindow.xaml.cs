@@ -617,6 +617,7 @@ public sealed partial class MainWindow : Window
 
     private async void InstallAgentButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!await EnsurePawnIoForConfigurationAsync(await _configService.LoadAsync())) return;
         if (!await EnsureBackgroundServiceAvailableAsync())
         {
             return;
@@ -983,6 +984,7 @@ public sealed partial class MainWindow : Window
 
             if (serviceChangesPending)
             {
+                if (!await EnsurePawnIoForConfigurationAsync(config)) return;
                 var exitCode = await App.Broker.ApplyConfigurationAsync();
                 if (exitCode != 0)
                 {
@@ -1109,6 +1111,8 @@ public sealed partial class MainWindow : Window
 
     private static string GetFriendlyApplyError(int exitCode)
     {
+        if (exitCode == BeszelAgentManager.Core.PawnIoPrerequisite.MissingDriverExitCode)
+            return "LHM requires PawnIO 2.0 or newer. Install it from https://pawnio.eu/, then apply settings again.";
         if (exitCode == 4 && File.Exists(ManagerPaths.HelperLastErrorPath))
         {
             try
@@ -1245,6 +1249,8 @@ public sealed partial class MainWindow : Window
 
     private static string GetFriendlyAgentError(int exitCode)
     {
+        if (exitCode == BeszelAgentManager.Core.PawnIoPrerequisite.MissingDriverExitCode)
+            return "LHM requires PawnIO 2.0 or newer. Install it from https://pawnio.eu/, then retry.";
         return exitCode switch
         {
             3 => "The agent or configuration file could not be found.",
@@ -1529,6 +1535,38 @@ public sealed partial class MainWindow : Window
         {
             OpenUrl($"https://github.com/{AppInfo.ManagerRepo}/releases/tag/{Uri.EscapeDataString(release.Tag)}");
         }
+    }
+
+    private Task<bool> EnsurePawnIoForConfigurationAsync(AgentConfig config) =>
+        EnsurePawnIoForEnvironmentAsync(_configService.GetActiveEnvironmentRows(config)
+            .Select(row => $"{row.Name}={row.Value}"));
+
+    public async Task<bool> EnsurePawnIoForEnvironmentAsync(IEnumerable<string> environment)
+    {
+        if (!BeszelAgentManager.Core.PawnIoPrerequisite.IsRequired(environment)) return true;
+        while (!BeszelAgentManager.Core.PawnIoPrerequisite.IsInstalled())
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = NavView.XamlRoot,
+                Title = "PawnIO required for LHM",
+                Content = new TextBlock
+                {
+                    Text = "LibreHardwareMonitor requires PawnIO 2.0 or newer.\n\nInstall the official signed edition. Restart Windows if requested, then check again.\n\nOther monitoring features do not require this driver.",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = "Get PawnIO",
+                SecondaryButtonText = "Check again",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Secondary) continue;
+            if (result == ContentDialogResult.Primary)
+                OpenUrl(BeszelAgentManager.Core.PawnIoPrerequisite.DownloadUrl);
+            return false;
+        }
+        return true;
     }
 
     private void VersionBadgeButton_Click(object sender, RoutedEventArgs e)

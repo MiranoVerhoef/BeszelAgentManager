@@ -1299,6 +1299,11 @@ static async Task<int> ApplyConfigurationAsync(string serviceName)
     {
         return File.Exists(Path.Combine(ProgramDataPath(), "BeszelAgentManager", "config.json")) ? 57 : 3;
     }
+    if (PawnIoPrerequisite.IsRequired(BuildAgentEnvironment(config.RootElement)) && !PawnIoPrerequisite.IsInstalled())
+    {
+        WriteBackgroundLog("WARN", "LHM configuration requires PawnIO 2.0 or newer. Install the official signed driver from https://pawnio.eu/ and retry.");
+        return PawnIoPrerequisite.MissingDriverExitCode;
+    }
     if (!File.Exists(AgentPath()))
     {
         return 3;
@@ -3205,6 +3210,16 @@ static async Task<bool> ServiceExistsAsync(string name)
 
 static async Task<int> InstallAgentBinaryAsync(string version, string downloadUrl, string checksumUrl)
 {
+    // Check before replacing the binary or stopping an existing service. This
+    // path is shared by automatic updates and selected-version installations.
+    using var prerequisiteConfig = await LoadConfigurationAsync();
+    if (prerequisiteConfig is not null
+        && PawnIoPrerequisite.IsRequired(BuildAgentEnvironment(prerequisiteConfig.RootElement))
+        && !PawnIoPrerequisite.IsInstalled())
+    {
+        WriteBackgroundLog("WARN", "Agent installation/update paused: LHM requires PawnIO 2.0 or newer. The existing agent was not stopped or replaced.");
+        return PawnIoPrerequisite.MissingDriverExitCode;
+    }
     if (File.Exists(AgentPath()))
     {
         var installed = await GetInstalledAgentVersionAsync(AgentPath());
@@ -3443,7 +3458,7 @@ static AgentRelease? ParseAgentRelease(JsonElement release)
 static HttpClient CreateGitHubClient()
 {
     var http = new HttpClient();
-    http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("BeszelAgentManager", "4.21.2"));
+    http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("BeszelAgentManager", "4.21.3"));
     return http;
 }
 
