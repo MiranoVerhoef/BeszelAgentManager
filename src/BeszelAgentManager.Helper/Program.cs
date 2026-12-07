@@ -3210,6 +3210,16 @@ static async Task<bool> ServiceExistsAsync(string name)
 
 static async Task<int> InstallAgentBinaryAsync(string version, string downloadUrl, string checksumUrl)
 {
+    // Check before replacing the binary or stopping an existing service. This
+    // path is shared by automatic updates and selected-version installations.
+    using var prerequisiteConfig = await LoadConfigurationAsync();
+    if (prerequisiteConfig is not null
+        && PawnIoPrerequisite.IsRequired(BuildAgentEnvironment(prerequisiteConfig.RootElement))
+        && !PawnIoPrerequisite.IsInstalled())
+    {
+        WriteBackgroundLog("WARN", "Agent installation/update paused: LHM requires PawnIO 2.0 or newer. The existing agent was not stopped or replaced.");
+        return PawnIoPrerequisite.MissingDriverExitCode;
+    }
     if (File.Exists(AgentPath()))
     {
         var installed = await GetInstalledAgentVersionAsync(AgentPath());
