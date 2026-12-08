@@ -4,35 +4,53 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Padding="8" Spacing="8">
-            <Border Padding="12" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="Temperature monitoring" FontWeight="SemiBold" />
-                    <TextBlock Text="Additional CPU, GPU and supported hardware temperatures."
-                               TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <TextBlock x:Name="PawnIoStatusText" Text="PawnIO: checking..." />
-                    <TextBlock x:Name="TemperatureStatusText" Text="Status: checking..." TextWrapping="Wrap" />
-                    <Button x:Name="SetupTemperaturesButton" Content="Set up temperatures..." MinHeight="28" Padding="10,3"
-                            IsEnabled="False" HorizontalAlignment="Left" Click="SetupTemperaturesButton_Click" />
-                </StackPanel>
-            </Border>
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Border Padding="12" CornerRadius="6" Opacity="0.5" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                    <StackPanel Spacing="8">
-                        <TextBlock Text="SMART monitoring" FontWeight="SemiBold" />
-                        <TextBlock Text="Guided disk-health checks and setup." TextWrapping="Wrap" />
-                        <Button Content="Coming soon" IsEnabled="False" MinHeight="28" Padding="10,3" />
-                    </StackPanel>
+                <Border Padding="10,8" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                    <Grid RowSpacing="6">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Temperature monitoring" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <StackPanel Grid.Row="1" Spacing="2">
+                            <TextBlock x:Name="PawnIoStatusText" Text="PawnIO: checking..." FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="TemperatureStatusText" Text="Status: checking..." FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button x:Name="SetupTemperaturesButton" Grid.Row="2" Content="Set up temperatures..." MinHeight="28" Padding="10,3"
+                                IsEnabled="False" HorizontalAlignment="Left" Click="SetupTemperaturesButton_Click" />
+                    </Grid>
                 </Border>
-                <Border Grid.Column="1" Padding="12" CornerRadius="6" Opacity="0.5" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                    <StackPanel Spacing="8">
+                <Border Grid.Column="1" Padding="10,8" CornerRadius="6" Opacity="0.5" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                    <Grid RowSpacing="6">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="SMART monitoring" FontWeight="SemiBold" />
+                        <TextBlock Grid.Row="1" Text="Guided disk-health checks and setup." FontSize="12" TextWrapping="Wrap" />
+                        <Button Grid.Row="2" Content="Coming soon" IsEnabled="False" MinHeight="28" Padding="10,3" />
+                    </Grid>
+                </Border>
+                <Border Grid.Column="2" Padding="10,8" CornerRadius="6" Opacity="0.5" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                    <Grid RowSpacing="6">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <TextBlock Text="Disk monitoring" FontWeight="SemiBold" />
-                        <TextBlock Text="Guided selection of disks and filesystems." TextWrapping="Wrap" />
-                        <Button Content="Coming soon" IsEnabled="False" MinHeight="28" Padding="10,3" />
-                    </StackPanel>
+                        <TextBlock Grid.Row="1" Text="Guided selection of disks and filesystems." FontSize="12" TextWrapping="Wrap" />
+                        <Button Grid.Row="2" Content="Coming soon" IsEnabled="False" MinHeight="28" Padding="10,3" />
+                    </Grid>
                 </Border>
             </Grid>
             <InfoBar x:Name="FeatureInfoBar" IsOpen="False" IsClosable="True" />
