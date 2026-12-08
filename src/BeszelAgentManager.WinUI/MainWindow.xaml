@@ -107,6 +107,7 @@
             SelectionChanged="NavView_SelectionChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="Connection" IsSelected="True" Tag="connection" />
+                <NavigationViewItem Content="Features" Tag="features" />
                 <NavigationViewItem Content="Environment Tables" Tag="environment" />
                 <NavigationViewItem Content="Logging" Tag="logging" />
                 <NavigationViewItem Content="Agent Logging" Tag="agentLogging" />

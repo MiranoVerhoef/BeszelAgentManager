@@ -8,7 +8,7 @@ namespace BeszelAgentManager.WinUI.Pages;
 
 public sealed partial class EnvironmentPage : Page
 {
-    private static readonly IReadOnlyList<EnvDefinition> Definitions =
+    private static readonly EnvDefinition[] Definitions =
     [
         new("ALL_PROXY", "all_proxy", "SOCKS5 or SOCKS5H proxy for the outbound Hub WebSocket, for example socks5h://proxy.example.com:1080."),
         new("CA_CERT_FILE", "ca_cert_file", "Absolute local path to a PEM certificate file used to trust a private or self-signed Hub certificate."),
@@ -83,7 +83,7 @@ public sealed partial class EnvironmentPage : Page
         }
 
         var value = _config.GetEnvironmentValue(_selectedDefinition.ConfigKey);
-        if (!await App.MainWindow.EnsurePawnIoForEnvironmentAsync([$"{name}={value}"])) return;
+        if (!await App.MainWindow.EnsurePawnIoForEnvironmentAsync(new[] { $"{name}={value}" })) return;
         _config.EnvActiveNames.Add(name);
         await SaveAndReportAsync($"Environment variable added: {name}");
         RenderRows();
@@ -204,7 +204,7 @@ public sealed partial class EnvironmentPage : Page
         }
 
         var before = GetEnvironmentValue(state);
-        if (!await App.MainWindow.EnsurePawnIoForEnvironmentAsync([$"{state.Name}={textBox.Text.Trim()}"])) return;
+        if (!await App.MainWindow.EnsurePawnIoForEnvironmentAsync(new[] { $"{state.Name}={textBox.Text.Trim()}" })) return;
         SetEnvironmentValue(state, textBox.Text.Trim());
         textBox.IsReadOnly = true;
         editButton.Content = "Edit";
