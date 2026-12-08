@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page x:Class="BeszelAgentManager.WinUI.Pages.FeaturesPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Padding="8" Spacing="8">
+            <Border Padding="12" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Hardware monitoring" FontWeight="SemiBold" />
+                    <TextBlock Text="Guided setup for additional hardware temperatures using LibreHardwareMonitor. Available sensors depend on your hardware and Windows security settings."
+                               TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock x:Name="PawnIoStatusText" Text="PawnIO: checking..." />
+                    <TextBlock x:Name="CollectingStatusText" Text="Collecting: checking..." TextWrapping="Wrap" />
+                    <Button x:Name="EnhanceCollectingButton" Content="Enhance Collecting..." MinHeight="28" Padding="10,3"
+                            IsEnabled="False" HorizontalAlignment="Left" Click="EnhanceCollectingButton_Click" />
+                </StackPanel>
+            </Border>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Padding="12" CornerRadius="6" Opacity="0.5" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="SMART monitoring" FontWeight="SemiBold" />
+                        <TextBlock Text="Guided disk-health checks and setup." TextWrapping="Wrap" />
+                        <Button Content="Coming soon" IsEnabled="False" MinHeight="28" Padding="10,3" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Padding="12" CornerRadius="6" Opacity="0.5" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Disk monitoring" FontWeight="SemiBold" />
+                        <TextBlock Text="Guided selection of disks and filesystems." TextWrapping="Wrap" />
+                        <Button Content="Coming soon" IsEnabled="False" MinHeight="28" Padding="10,3" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <InfoBar x:Name="FeatureInfoBar" IsOpen="False" IsClosable="True" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

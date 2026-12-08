@@ -1,4 +1,5 @@
 ## Summary
 
-- Updated version to 4.21.3.
-- Added PawnIO prerequisite checks and installation guidance for LHM sensor collection.
+- Updated version to 4.21.4.
+- Added Features with guided hardware collecting setup.
+- Added disabled SMART and disk monitoring placeholders.

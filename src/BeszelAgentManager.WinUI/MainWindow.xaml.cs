@@ -402,6 +402,10 @@ public sealed partial class MainWindow : Window
                 App.Logger.Debug("Opened Environment Tables tab");
                 NavFrame.Navigate(typeof(EnvironmentPage));
                 break;
+            case "features":
+                App.Logger.Debug("Opened Features tab");
+                NavFrame.Navigate(typeof(FeaturesPage));
+                break;
             case "logging":
                 App.Logger.Debug("Opened Logging tab");
                 NavFrame.Navigate(typeof(LogsPage));
@@ -945,6 +949,12 @@ public sealed partial class MainWindow : Window
 
     private async void ApplySettingsButton_Click(object sender, RoutedEventArgs e)
     {
+        await ApplySettingsAsync();
+    }
+
+    public async Task ApplySettingsAsync()
+    {
+        if (!ApplySettingsButton.IsEnabled) return;
         ApplySettingsButton.IsEnabled = false;
         ApplySettingsButton.Content = "Applying...";
         App.Logger.Info("Apply settings requested");
