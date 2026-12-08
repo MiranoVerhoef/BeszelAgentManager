@@ -23,27 +23,27 @@ public sealed partial class FeaturesPage : Page
         {
             var config = await _configService.LoadAsync();
             var installed = PawnIoPrerequisite.IsInstalled();
-            PawnIoStatusText.Text = installed ? "PawnIO: detected" : "PawnIO: installation required";
-            CollectingStatusText.Text = !FeatureConfiguration.IsLhmEnabled(config)
-                ? "Collecting: disabled"
-                : !installed ? "Collecting: PawnIO required"
+            PawnIoStatusText.Text = installed ? "PawnIO: Installed" : "PawnIO: Installation required";
+            TemperatureStatusText.Text = !FeatureConfiguration.IsLhmEnabled(config)
+                ? "Status: Disabled"
+                : !installed ? "Status: PawnIO required"
                 : config.LastAppliedFingerprint == config.ApplyFingerprint()
-                    ? "Collecting: enabled"
-                    : "Collecting: pending setup";
+                    ? "Status: Enabled"
+                    : "Status: Pending setup";
         }
         catch (Exception ex)
         {
             App.Logger.Error($"Features status could not be loaded: {ex}");
             ShowStatus(InfoBarSeverity.Warning, "Status unavailable", "Check the log and try again.");
         }
-        finally { EnhanceCollectingButton.IsEnabled = !_busy; }
+        finally { SetupTemperaturesButton.IsEnabled = !_busy; }
     }
 
-    private async void EnhanceCollectingButton_Click(object sender, RoutedEventArgs e)
+    private async void SetupTemperaturesButton_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
         _busy = true;
-        EnhanceCollectingButton.IsEnabled = false;
+        SetupTemperaturesButton.IsEnabled = false;
         FeatureInfoBar.IsOpen = false;
         try
         {
@@ -55,16 +55,16 @@ public sealed partial class FeaturesPage : Page
             var pending = !string.Equals(config.LastAppliedFingerprint, fingerprint, StringComparison.OrdinalIgnoreCase);
             if (installed && !pending && FeatureConfiguration.IsLhmEnabled(config))
             {
-                ShowStatus(InfoBarSeverity.Success, "Already enabled", "LHM settings are already applied. Check Beszel Hub for available temperatures.");
+                ShowStatus(InfoBarSeverity.Success, "Already enabled", "Temperature monitoring is already enabled. Check Beszel Hub for available readings.");
                 return;
             }
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,
-                Title = "Enhance collecting",
+                Title = "Set up temperatures",
                 Content = new TextBlock
                 {
-                    Text = "PawnIO is detected. Enable LHM=true to collect supported hardware temperatures.\n\n"
+                    Text = "Enable temperature monitoring with LibreHardwareMonitor (LHM). PawnIO is installed.\n\n"
                         + (installed ? "Your saved settings will be applied and the agent will restart."
                             : "The setting will be saved for your next agent installation.")
                         + (installed && pending ? "\n\nOther saved, pending configuration changes will also be applied." : ""),
@@ -88,14 +88,14 @@ public sealed partial class FeaturesPage : Page
             App.Logger.Info("Guided hardware monitoring setup enabled LHM");
             if (!installed)
             {
-                ShowStatus(InfoBarSeverity.Informational, "LHM saved", "Install the agent from Connection to start collecting.");
+                ShowStatus(InfoBarSeverity.Informational, "Temperature setup saved", "Install the agent from Connection to start collecting.");
                 return;
             }
             await App.MainWindow.ApplySettingsAsync();
             current = await _configService.LoadAsync();
             var applied = string.Equals(current.LastAppliedFingerprint, current.ApplyFingerprint(), StringComparison.OrdinalIgnoreCase);
             ShowStatus(applied ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
-                applied ? "LHM settings applied" : "LHM saved, not applied",
+                applied ? "Temperature monitoring enabled" : "Temperature setup saved, not applied",
                 applied ? "Check Beszel Hub for detected temperatures. Sensor availability depends on your hardware."
                     : "Use Apply settings or check the manager log. No successful application is being claimed.");
         }

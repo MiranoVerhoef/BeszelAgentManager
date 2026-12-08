@@ -6,13 +6,13 @@
         <StackPanel Padding="8" Spacing="8">
             <Border Padding="12" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                 <StackPanel Spacing="8">
-                    <TextBlock Text="Hardware monitoring" FontWeight="SemiBold" />
-                    <TextBlock Text="Enable additional temperature sensors."
+                    <TextBlock Text="Temperature monitoring" FontWeight="SemiBold" />
+                    <TextBlock Text="Additional CPU, GPU and supported hardware temperatures."
                                TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock x:Name="PawnIoStatusText" Text="PawnIO: checking..." />
-                    <TextBlock x:Name="CollectingStatusText" Text="Collecting: checking..." TextWrapping="Wrap" />
-                    <Button x:Name="EnhanceCollectingButton" Content="Enhance Collecting..." MinHeight="28" Padding="10,3"
-                            IsEnabled="False" HorizontalAlignment="Left" Click="EnhanceCollectingButton_Click" />
+                    <TextBlock x:Name="TemperatureStatusText" Text="Status: checking..." TextWrapping="Wrap" />
+                    <Button x:Name="SetupTemperaturesButton" Content="Set up temperatures..." MinHeight="28" Padding="10,3"
+                            IsEnabled="False" HorizontalAlignment="Left" Click="SetupTemperaturesButton_Click" />
                 </StackPanel>
             </Border>
             <Grid ColumnSpacing="8">
