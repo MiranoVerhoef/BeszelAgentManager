@@ -25,11 +25,11 @@ public sealed partial class FeaturesPage : Page
             var installed = PawnIoPrerequisite.IsInstalled();
             PawnIoStatusText.Text = installed ? "PawnIO: detected" : "PawnIO: installation required";
             CollectingStatusText.Text = !FeatureConfiguration.IsLhmEnabled(config)
-                ? "Collecting: not enabled"
-                : !installed ? "Collecting: LHM enabled, but PawnIO needs attention"
+                ? "Collecting: disabled"
+                : !installed ? "Collecting: PawnIO required"
                 : config.LastAppliedFingerprint == config.ApplyFingerprint()
-                    ? "Collecting: LHM settings applied — check Beszel Hub for available temperatures"
-                    : "Collecting: LHM enabled in settings, pending installation or Apply settings";
+                    ? "Collecting: enabled"
+                    : "Collecting: pending setup";
         }
         catch (Exception ex)
         {

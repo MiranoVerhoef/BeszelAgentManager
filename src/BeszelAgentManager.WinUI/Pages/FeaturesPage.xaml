@@ -7,7 +7,7 @@
             <Border Padding="12" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                 <StackPanel Spacing="8">
                     <TextBlock Text="Hardware monitoring" FontWeight="SemiBold" />
-                    <TextBlock Text="Guided setup for additional hardware temperatures using LibreHardwareMonitor. Available sensors depend on your hardware and Windows security settings."
+                    <TextBlock Text="Enable additional temperature sensors."
                                TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock x:Name="PawnIoStatusText" Text="PawnIO: checking..." />
                     <TextBlock x:Name="CollectingStatusText" Text="Collecting: checking..." TextWrapping="Wrap" />
