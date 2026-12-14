@@ -22,6 +22,9 @@ public sealed partial class FeaturesPage : Page
         try
         {
             var config = await _configService.LoadAsync();
+            SmartStatusText.Text = FeatureConfiguration.IsSmartDisabled(config) ? "Discovery: Disabled"
+                : FeatureConfiguration.HasManualSmartDevices(config) ? "Discovery: Automatic + configured devices"
+                : "Discovery: Automatic";
             var installed = PawnIoPrerequisite.IsInstalled();
             PawnIoStatusText.Text = installed ? "PawnIO: Installed" : "PawnIO: Installation required";
             TemperatureStatusText.Text = !FeatureConfiguration.IsLhmEnabled(config)
@@ -36,14 +39,102 @@ public sealed partial class FeaturesPage : Page
             App.Logger.Error($"Features status could not be loaded: {ex}");
             ShowStatus(InfoBarSeverity.Warning, "Status unavailable", "Check the log and try again.");
         }
-        finally { SetupTemperaturesButton.IsEnabled = !_busy; }
+        finally
+        {
+            SetupTemperaturesButton.IsEnabled = !_busy;
+            SetupSmartButton.IsEnabled = !_busy;
+        }
+    }
+
+    private async void SetupSmartButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        _busy = true;
+        SetupSmartButton.IsEnabled = SetupTemperaturesButton.IsEnabled = false;
+        FeatureInfoBar.IsOpen = false;
+        try
+        {
+            var config = await _configService.LoadAsync();
+            var fingerprint = config.ApplyFingerprint();
+            var status = await _statusService.GetAgentStatusAsync();
+            var installed = status.AgentExeExists && status.ServiceExists;
+            var disabled = FeatureConfiguration.IsSmartDisabled(config);
+            var pending = !string.Equals(config.LastAppliedFingerprint, fingerprint, StringComparison.OrdinalIgnoreCase);
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot, Title = "Set up SMART monitoring",
+                Content = new TextBlock
+                {
+                    Text = "The Windows agent includes smartctl and discovers supported drives automatically. PawnIO is not required.\n\n"
+                        + (disabled ? "Enable discovery by removing the empty SMART_DEVICES setting. " : "Automatic discovery is already enabled. ")
+                        + "Existing manual devices, exclusions and collection intervals will be kept.\n\n"
+                        + "Check drives runs a read-only scan. It skips standby drives where supported and never runs self-tests, repairs or forced controller probes. Some USB/RAID controllers cannot expose physical-drive SMART; array health is separate.\n\n"
+                        + (installed ? disabled || pending ? "Applying settings restarts the agent and includes other saved, pending changes."
+                            : "Check Beszel Hub for collected metrics." : "Install the agent from Connection after saving setup."),
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = disabled || pending ? installed ? disabled ? "Enable and apply" : "Apply settings" : "Save setup" : "",
+                SecondaryButtonText = "Check drives", CloseButtonText = "Close", DefaultButton = ContentDialogButton.Close,
+            };
+            var choice = await dialog.ShowAsync();
+            if (choice == ContentDialogResult.Secondary)
+            {
+                SmartStatusText.Text = "Checking drives...";
+                var report = await new BackgroundBrokerClient().DiagnoseSmartAsync();
+                var content = new StackPanel { Spacing = 12 };
+                content.Children.Add(new TextBlock { Text = report.Message, TextWrapping = TextWrapping.Wrap });
+                foreach (var device in report.Devices)
+                {
+                    var row = new StackPanel { Spacing = 3 };
+                    row.Children.Add(new TextBlock { Text = $"{device.Name} ({device.Type}) — {device.State}", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                    if (device.Model.Length > 0) row.Children.Add(new TextBlock { Text = device.Model, TextWrapping = TextWrapping.Wrap });
+                    row.Children.Add(new TextBlock { Text = device.Message, TextWrapping = TextWrapping.Wrap });
+                    content.Children.Add(row);
+                }
+                if (report.Truncated) content.Children.Add(new TextBlock { Text = "Only the first 16 targets were checked.", TextWrapping = TextWrapping.Wrap });
+                content.Children.Add(new TextBlock { Text = "Checks are cached for one minute. Detected health is not proof that the agent or Hub has collected the same data. RAID-specific access remains unverified.", TextWrapping = TextWrapping.Wrap, FontSize = 12 });
+                await new ContentDialog
+                {
+                    XamlRoot = XamlRoot, Title = "SMART diagnostics", CloseButtonText = "Close",
+                    Content = new ScrollViewer { Content = content, MaxHeight = 440, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
+                }.ShowAsync();
+                return;
+            }
+            if (choice != ContentDialogResult.Primary) return;
+            var current = await _configService.LoadAsync();
+            if (!string.Equals(current.ApplyFingerprint(), fingerprint, StringComparison.Ordinal))
+            {
+                ShowStatus(InfoBarSeverity.Warning, "Settings changed", "Run the guide again to review the current settings.");
+                return;
+            }
+            FeatureConfiguration.EnableSmartDiscovery(current);
+            await _configService.SaveAsync(current);
+            if (!installed)
+            {
+                ShowStatus(InfoBarSeverity.Informational, "SMART setup saved", "Install the agent from Connection to start collecting.");
+                return;
+            }
+            await App.MainWindow.ApplySettingsAsync();
+            current = await _configService.LoadAsync();
+            var applied = string.Equals(current.LastAppliedFingerprint, current.ApplyFingerprint(), StringComparison.OrdinalIgnoreCase);
+            ShowStatus(applied ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+                applied ? "SMART discovery enabled" : "SMART setup saved, not applied",
+                applied ? "Check Beszel Hub for readings from supported drives. Existing device settings were preserved."
+                    : "Use Apply settings or check the manager log.");
+        }
+        catch (Exception ex)
+        {
+            App.Logger.Error($"Guided SMART setup failed: {ex}");
+            ShowStatus(InfoBarSeverity.Error, "SMART setup could not be completed", "Check the background service and manager log. No drive health is being claimed.");
+        }
+        finally { _busy = false; await RefreshSafelyAsync(); }
     }
 
     private async void SetupTemperaturesButton_Click(object sender, RoutedEventArgs e)
     {
         if (_busy) return;
         _busy = true;
-        SetupTemperaturesButton.IsEnabled = false;
+        SetupTemperaturesButton.IsEnabled = SetupSmartButton.IsEnabled = false;
         FeatureInfoBar.IsOpen = false;
         try
         {

@@ -1,5 +1,5 @@
 ## Summary
 
-- Updated version to 4.21.4.
-- Added Features with guided temperature monitoring setup.
-- Added disabled SMART and disk monitoring placeholders.
+- Updated version to 4.21.5.
+- Added guided SMART discovery and read-only drive diagnostics.
+- Preserved manual device settings and kept unverified controller probes disabled.

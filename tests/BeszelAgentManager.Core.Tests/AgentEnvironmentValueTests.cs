@@ -8,6 +8,15 @@ namespace BeszelAgentManager.Core.Tests;
 public sealed class AgentEnvironmentValueTests
 {
     [Theory]
+    [InlineData("SMART_DEVICES", "", true)]
+    [InlineData("smart_devices", "", true)]
+    [InlineData("SMART_DEVICES", "/dev/sda", true)]
+    [InlineData("SMART_INTERVAL", "", false)]
+    [InlineData("LHM", "", false)]
+    public void ExplicitSmartDisableIsPreserved(string name, string value, bool expected) =>
+        Assert.Equal(expected, AgentEnvironmentValue.ShouldInclude(name, value));
+
+    [Theory]
     [InlineData("true", "true")]
     [InlineData("false", "false")]
     [InlineData("0", "0")]

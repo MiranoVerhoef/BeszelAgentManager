@@ -20,6 +20,7 @@ It owns:
 - automatic agent updates;
 - periodic agent restarts;
 - daily agent-log rotation.
+- on-demand, bounded read-only SMART diagnostics using the packaged, pinned tool.
 
 Mutating operations share one semaphore, preventing tray, UI, and schedule actions from changing service state concurrently. Service start, stop, and restart operations return success only after the requested final state is verified.
 

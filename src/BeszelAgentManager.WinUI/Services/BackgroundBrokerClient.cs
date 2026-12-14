@@ -58,6 +58,14 @@ internal sealed class BackgroundBrokerClient
 
     public Task<int> RotateAgentLogsAsync() => SendAsync("agent.logs.rotate");
 
+    public async Task<SmartDiagnosticReport> DiagnoseSmartAsync(CancellationToken cancellationToken = default)
+    {
+        var response = await SendResponseAsync("smart.diagnose", cancellationToken: cancellationToken);
+        if (!response.Success) throw new InvalidOperationException(response.Message);
+        return JsonSerializer.Deserialize(response.Message, AppJsonContext.Default.SmartDiagnosticReport)
+            ?? throw new InvalidOperationException("Invalid SMART diagnostic response.");
+    }
+
     public Task<int> ResetAgentFingerprintAsync() => SendAsync("agent.fingerprint.reset");
 
     public Task<int> ImportAgentFingerprintAsync(string fingerprint) =>

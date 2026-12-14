@@ -856,6 +856,18 @@ static async Task HandleBrokerConnectionAsync(
                 return;
             }
 
+            if (request.Action == "smart.diagnose")
+            {
+                if (!SmartDiagnostics.AcceptsRequest(request))
+                {
+                    await WriteBrokerResponseAsync(pipe, BrokerResponse.Failed(request.RequestId, 2, "SMART diagnostics do not accept arguments."));
+                    return;
+                }
+                var report = await BeszelAgentManager.Helper.SmartDiagnosticService.DiagnoseAsync(cancellationToken);
+                await WriteBrokerResponseAsync(pipe, BrokerResponse.Completed(request.RequestId, JsonSerializer.Serialize(report)));
+                return;
+            }
+
             await BrokerRuntime.MutationGate.WaitAsync(cancellationToken);
             try
             {
@@ -3007,7 +3019,7 @@ static string[] BuildAgentEnvironment(JsonElement config)
             }
             var value = formattedValue.Trim();
             if (!string.IsNullOrWhiteSpace(name)
-                && !string.IsNullOrWhiteSpace(value)
+                && AgentEnvironmentValue.ShouldInclude(name, value, valueProperty.ValueKind)
                 && Regex.IsMatch(name, @"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)
                 && value.IndexOfAny(['\0', '\r', '\n']) < 0
                 && !PrivilegedConfigurationValidator.IsDeniedCustomVariable(name)
@@ -3032,7 +3044,7 @@ static string[] BuildAgentEnvironment(JsonElement config)
             return;
         }
         var value = formattedValue.Trim();
-        if (!string.IsNullOrWhiteSpace(value))
+        if (AgentEnvironmentValue.ShouldInclude(environmentName, value, property.ValueKind))
         {
             values[environmentName] = value;
         }
@@ -3458,7 +3470,7 @@ static AgentRelease? ParseAgentRelease(JsonElement release)
 static HttpClient CreateGitHubClient()
 {
     var http = new HttpClient();
-    http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("BeszelAgentManager", "4.21.4"));
+    http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("BeszelAgentManager", "4.21.5"));
     return http;
 }
 

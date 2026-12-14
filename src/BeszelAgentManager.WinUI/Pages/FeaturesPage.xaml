@@ -28,7 +28,7 @@
                                 IsEnabled="False" HorizontalAlignment="Left" Click="SetupTemperaturesButton_Click" />
                     </Grid>
                 </Border>
-                <Border Grid.Column="1" Padding="10,8" CornerRadius="6" Opacity="0.5" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <Border Grid.Column="1" Padding="10,8" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                     <Grid RowSpacing="6">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -36,8 +36,10 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <TextBlock Text="SMART monitoring" FontWeight="SemiBold" />
-                        <TextBlock Grid.Row="1" Text="Guided disk-health checks and setup." FontSize="12" TextWrapping="Wrap" />
-                        <Button Grid.Row="2" Content="Coming soon" IsEnabled="False" MinHeight="28" Padding="10,3" />
+                        <TextBlock x:Name="SmartStatusText" Grid.Row="1" Text="Status: checking..." FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Button x:Name="SetupSmartButton" Grid.Row="2" Content="Set up SMART..." IsEnabled="False" MinHeight="28" Padding="10,3"
+                                HorizontalAlignment="Left" Click="SetupSmartButton_Click" />
                     </Grid>
                 </Border>
                 <Border Grid.Column="2" Padding="10,8" CornerRadius="6" Opacity="0.5" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
