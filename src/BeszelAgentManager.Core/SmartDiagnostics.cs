@@ -43,8 +43,19 @@ public static partial class SmartDiagnostics
     {
         using var document = Parse(json);
         var root = document.RootElement;
-        if ((exitCode & 7) != 0 || !root.TryGetProperty("devices", out var devices) || devices.ValueKind != JsonValueKind.Array)
+        if ((exitCode & 7) != 0)
             throw new InvalidDataException("SMART device discovery did not complete. No drive health is being claimed.");
+        if (!root.TryGetProperty("devices", out var devices))
+        {
+            // smartctl 7.5 does not emit an empty devices array. Its scan may also
+            // return zero after an OS discovery error, so do not call this healthy
+            // or assert that the machine has no physical drives.
+            if (root.TryGetProperty("smartctl", out var tool) && tool.ValueKind == JsonValueKind.Object
+                && tool.TryGetProperty("exit_status", out var status) && status.TryGetInt32(out var code) && code == 0)
+                return new SmartDiagnosticReport { Message = "No device list was returned. Disks may be virtual, hidden by a controller, or discovery may be unavailable. No drive health is available." };
+            throw new InvalidDataException("Invalid SMART discovery response.");
+        }
+        if (devices.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Invalid SMART device list.");
         var report = new SmartDiagnosticReport();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in devices.EnumerateArray())

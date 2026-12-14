@@ -108,4 +108,12 @@ public sealed class SmartDiagnosticsTests
         Assert.True(report.Truncated);
         Assert.Throws<InvalidDataException>(() => SmartDiagnostics.ParseScan(new string(' ', SmartDiagnostics.MaximumJsonCharacters + 1), 0));
     }
+
+    [Fact]
+    public void MissingListWithToolMetadataIsNotClaimedHealthyOrNoPhysicalDrives()
+    {
+        var report = SmartDiagnostics.ParseScan("{\"smartctl\":{\"exit_status\":0,\"version\":[7,5]}}", 0);
+        Assert.Empty(report.Devices);
+        Assert.Contains("No drive health is available", report.Message);
+    }
 }
