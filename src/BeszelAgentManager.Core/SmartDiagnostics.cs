@@ -51,7 +51,7 @@ public static partial class SmartDiagnostics
             // return zero after an OS discovery error, so do not call this healthy
             // or assert that the machine has no physical drives.
             if (root.TryGetProperty("smartctl", out var tool) && tool.ValueKind == JsonValueKind.Object
-                && tool.TryGetProperty("exit_status", out var status) && status.TryGetInt32(out var code) && code == 0)
+                && tool.TryGetProperty("exit_status", out var status) && status.ValueKind == JsonValueKind.Number && status.TryGetInt32(out var code) && code == 0)
                 return new SmartDiagnosticReport { Message = "No device list was returned. Disks may be virtual, hidden by a controller, or discovery may be unavailable. No drive health is available." };
             throw new InvalidDataException("Invalid SMART discovery response.");
         }
@@ -89,6 +89,7 @@ public static partial class SmartDiagnostics
             return;
         }
         var mode = Text(root, "power_mode");
+        if (mode.Length == 0 && root.TryGetProperty("power_mode", out var powerMode)) mode = Text(powerMode, "name");
         if (mode.Contains("standby", StringComparison.OrdinalIgnoreCase) || mode.Contains("sleep", StringComparison.OrdinalIgnoreCase)
             || exitCode == 3 && root.TryGetProperty("smartctl", out var ctl) && ctl.ValueKind == JsonValueKind.Object && ctl.TryGetProperty("messages", out var messages)
                 && messages.ValueKind == JsonValueKind.Array && messages.EnumerateArray().Any(m =>

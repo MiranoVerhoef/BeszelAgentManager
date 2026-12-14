@@ -69,6 +69,8 @@ public sealed class SmartDiagnosticsTests
     [InlineData("{\"smartctl\":[]}", 3, "Unavailable")]
     [InlineData("{\"smart_status\":{\"passed\":\"yes\"}}", 0, "Unavailable")]
     [InlineData("{\"power_mode\":\"STANDBY\"}", 3, "Sleeping")]
+    [InlineData("{\"power_mode\":{\"ata_value\":0,\"name\":\"STANDBY\"}}", 3, "Sleeping")]
+    [InlineData("{\"power_mode\":{\"name\":\"SLEEP\"}}", 3, "Sleeping")]
     [InlineData("{\"smartctl\":{\"messages\":[{\"string\":\"Device is in SLEEP mode, exit(3)\"}]}}", 3, "Sleeping")]
     [InlineData("{\"vendor\":\"QEMU\",\"product\":\"HARDDISK\",\"smart_status\":{\"passed\":true}}", 0, "Virtual disk")]
     public void ResultDoesNotConfuseWarningsMissingDataOrSleepWithHealthy(string json, int exitCode, string expected)
@@ -94,6 +96,7 @@ public sealed class SmartDiagnosticsTests
     [InlineData("{", 0)]
     [InlineData("[]", 0)]
     [InlineData("{}", 0)]
+    [InlineData("{\"smartctl\":{\"exit_status\":\"bad\"}}", 0)]
     [InlineData("{\"devices\":[]}", 2)]
     public void InvalidScanIsNotSuccessful(string json, int exitCode) =>
         Assert.ThrowsAny<Exception>(() => SmartDiagnostics.ParseScan(json, exitCode));
