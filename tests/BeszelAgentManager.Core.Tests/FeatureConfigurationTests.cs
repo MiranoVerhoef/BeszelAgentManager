@@ -7,6 +7,67 @@ namespace BeszelAgentManager.Core.Tests;
 public class FeatureConfigurationTests
 {
     [Fact]
+    public void SmartDiscoveryIsDefaultAndPreservesManualRaidSettings()
+    {
+        var config = new AgentConfig { Token = "token", LastAppliedFingerprint = "applied" };
+        Assert.False(FeatureConfiguration.IsSmartDisabled(config));
+        config.EnvActiveNames.AddRange(["SMART_DEVICES", "LHM"]);
+        using var devices = JsonDocument.Parse("\"/dev/sda:areca,1\"");
+        config.ExtraFields["smart_devices"] = devices.RootElement.Clone();
+        config.EnvCustom.Add(new() { Name = "SMART_DEVICES_SEPARATOR", Value = ";" });
+        config.EnvCustom.Add(new() { Name = "SMART_INTERVAL", Value = "3h" });
+        config.EnvCustom.Add(new() { Name = "EXCLUDE_SMART", Value = "USB" });
+        var fingerprint = config.ApplyFingerprint();
+        Assert.True(FeatureConfiguration.HasManualSmartDevices(config));
+        FeatureConfiguration.EnableSmartDiscovery(config);
+        Assert.Equal(fingerprint, config.ApplyFingerprint());
+        Assert.Equal("token", config.Token);
+        Assert.Equal("applied", config.LastAppliedFingerprint);
+        Assert.Equal(3, config.EnvCustom.Count);
+    }
+
+    [Fact]
+    public void SmartEnableRemovesOnlyEmptyActiveOrCustomDevices()
+    {
+        var config = new AgentConfig { LastAppliedFingerprint = "before" };
+        config.EnvActiveNames.AddRange(["smart_devices", "LHM"]);
+        config.EnvCustom.Add(new() { Name = "SMART_DEVICES", Value = " " });
+        config.EnvCustom.Add(new() { Name = "SMART_INTERVAL", Value = "1h" });
+        Assert.True(FeatureConfiguration.IsSmartDisabled(config));
+        var fingerprint = config.ApplyFingerprint();
+        FeatureConfiguration.EnableSmartDiscovery(config);
+        Assert.False(FeatureConfiguration.IsSmartDisabled(config));
+        Assert.NotEqual(fingerprint, config.ApplyFingerprint());
+        Assert.Equal("before", config.LastAppliedFingerprint);
+        Assert.Equal(new[] { "LHM" }, config.EnvActiveNames);
+        Assert.Equal("SMART_INTERVAL", Assert.Single(config.EnvCustom).Name);
+        fingerprint = config.ApplyFingerprint();
+        FeatureConfiguration.EnableSmartDiscovery(config);
+        Assert.Equal(fingerprint, config.ApplyFingerprint());
+    }
+
+    [Fact]
+    public void SmartStatusMatchesActivePrecedenceAndNullIsNotExplicitDisable()
+    {
+        var config = new AgentConfig();
+        config.EnvActiveNames.Add("SMART_DEVICES");
+        Assert.False(FeatureConfiguration.IsSmartDisabled(config));
+        using var empty = JsonDocument.Parse("\"\"");
+        config.ExtraFields["smart_devices"] = empty.RootElement.Clone();
+        Assert.True(FeatureConfiguration.IsSmartDisabled(config));
+        using var manual = JsonDocument.Parse("\"/dev/sda\"");
+        config.ExtraFields["smart_devices"] = manual.RootElement.Clone();
+        config.EnvCustom.Add(new() { Name = "SMART_DEVICES", Value = "" });
+        Assert.False(FeatureConfiguration.IsSmartDisabled(config));
+        Assert.True(FeatureConfiguration.HasManualSmartDevices(config));
+        using var none = JsonDocument.Parse("null");
+        config.ExtraFields["smart_devices"] = none.RootElement.Clone();
+        config.EnvCustom.Clear();
+        Assert.False(FeatureConfiguration.IsSmartDisabled(config));
+        Assert.False(BeszelAgentManager.Core.AgentEnvironmentValue.ShouldInclude("SMART_DEVICES", "", JsonValueKind.Null));
+    }
+
+    [Fact]
     public void EnableAddsTrueAndPreservesUnrelatedSettings()
     {
         var config = new AgentConfig { Key = "key", Token = "token", LastAppliedFingerprint = "previous" };

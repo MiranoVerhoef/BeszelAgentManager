@@ -21,6 +21,7 @@ Version 4 is a native .NET 10 and WinUI 3 application. Routine administrative ac
 - Optional manager-update notifications, prerelease checks, skipped versions, and tray status.
 - Optional Windows Defender exclusion with explicit consent.
 - Third-party antivirus allowlist instructions covering application, data, and process paths.
+- Guided temperature and SMART setup under Features, with read-only drive-health diagnostics.
 - Start hidden with Windows, close to tray, open the Hub URL, and display live service state.
 
 ## Supported systems
@@ -128,11 +129,13 @@ Prerequisites:
 - Windows 10/11 x64
 - .NET 10 SDK
 - Inno Setup 6
+- 7-Zip (to extract the checksum-pinned SMART diagnostic dependency; no vendor installer is executed)
 - PowerShell 7 recommended
 
 Restore, test, and build:
 
 ```powershell
+.\tools\Prepare-SmartDiagnostics.ps1
 dotnet restore BeszelAgentManager.sln
 dotnet test tests\BeszelAgentManager.Core.Tests\BeszelAgentManager.Core.Tests.csproj -c Release
 dotnet build BeszelAgentManager.sln -c Release -p:Platform=x64
@@ -189,6 +192,35 @@ is an explicit user action, not an unattended background-service download.
 Registration does not guarantee every sensor works: Windows security policy or
 unsupported hardware can still prevent readings. Other collectors such as NVML
 and SMART are not made dependent on PawnIO. Disabling LHM remains possible.
+
+### SMART monitoring
+
+Open **Features → Set up SMART...** to review automatic discovery or check drives.
+The Windows agent already bundles smartctl and discovers supported drives. The
+guide removes an explicit empty `SMART_DEVICES` only after consent; manual targets,
+`SMART_DEVICES_SEPARATOR`, `EXCLUDE_SMART` and `SMART_INTERVAL` are preserved.
+Applying settings restarts the agent and applies any other saved pending changes.
+
+**Check drives** runs a separate, on-demand read-only diagnostic through the
+background broker. It uses checksum-pinned smartctl 7.5 from the protected manager
+installation, not the agent's temporary extracted copy or PATH. It reads at most
+16 standard targets, skips standby drives where supported, and caches results for
+one minute. It never runs self-tests, changes drive settings, installs drivers or
+forces controller probing. Missing data is not reported as healthy; virtual-disk
+data is not proof of physical drive health. The diagnostic snapshot is independent
+of what the agent has successfully sent to the Hub.
+
+USB bridges and RAID controllers may hide physical disks. Controller-specific
+targets are displayed as **Unverified**, not automatically probed or fixed. Array
+health is separate from individual drive SMART, and physical RAID compatibility
+still requires tests with that controller and Windows driver. Disk-monitoring setup
+remains **Coming soon**.
+
+The bundled smartctl is an unmodified smartmontools 7.5 executable, GPL-2.0-or-later.
+Its license, author credits and corresponding source archive are installed beside
+it under `app\helper\smartmontools`. Build-time dependency and executable hashes
+are pinned; replacing the approved version requires source changes and a new
+tested release. See [SMART validation](docs/smart-monitoring.md).
 
 ## Releasing
 
