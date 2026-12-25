@@ -22,6 +22,12 @@
 
 The readable account name is used only for logging. Authorization always compares SIDs.
 
+Power profiles accept only a bounded collection-variable allowlist and a revision,
+not paths, commands or connection credentials. Their protected baseline is separate
+from pending normal configuration. Applied environments are validated again before
+NSSM writes; unknown power, external changes and shutdown do not trigger unsafe
+fallbacks. See [power profiles](power-profiles.md) for behavior and tests.
+
 SMART diagnostics use an argument-free broker action and a checksum-pinned tool
 under the protected installation. Only standard targets discovered by its own
 scan are read, with fixed read-only arguments, bounded execution/output, no shell

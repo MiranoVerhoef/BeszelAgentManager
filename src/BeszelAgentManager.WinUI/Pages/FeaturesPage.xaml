@@ -55,6 +55,18 @@
                     </Grid>
                 </Border>
             </Grid>
+            <Border Padding="10,8" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="Power profiles" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="PowerProfileSummaryText" Text="Checking background service..." FontSize="12" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="PowerProfileMessageText" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                    <Button x:Name="ConfigurePowerProfilesButton" Grid.Column="1" Content="Configure..." MinHeight="28" Padding="10,3"
+                            IsEnabled="False" VerticalAlignment="Center" Click="ConfigurePowerProfilesButton_Click"/>
+                </Grid>
+            </Border>
             <InfoBar x:Name="FeatureInfoBar" IsOpen="False" IsClosable="True" />
         </StackPanel>
     </ScrollViewer>

@@ -14,6 +14,7 @@ public sealed partial class FeaturesPage : Page
     public FeaturesPage()
     {
         InitializeComponent();
+        InitializePowerProfiles();
         Loaded += async (_, _) => await RefreshSafelyAsync();
     }
 

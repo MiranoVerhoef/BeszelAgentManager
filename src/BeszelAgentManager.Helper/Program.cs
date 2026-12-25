@@ -13,6 +13,7 @@ using System.ServiceProcess;
 using System.Text.Json;
 using System.Text;
 using BeszelAgentManager.Core;
+using BeszelAgentManager.Helper;
 using BeszelAgentManager.Helper.Updates;
 using Microsoft.Win32;
 
@@ -434,11 +435,13 @@ static async Task RunBackgroundLoopAsync(CancellationToken cancellationToken)
         Path.Combine(ServiceDataPath(), "dns-fallback-state.json"));
     var state = failoverStore.Load();
     var runtimeState = LoadBackgroundRuntimeState();
+    BrokerRuntime.PowerProfiles = new PowerProfileHost(ServiceDataPath(), BrokerRuntime.MutationGate, ApplyPowerEnvironmentAsync, WriteBackgroundLog);
     WriteBackgroundLog("INFO", "Background service started");
     try
     {
         await Task.WhenAll(
             RunBackgroundMonitoringLoopAsync(state, failoverStore, runtimeState, cancellationToken),
+            BrokerRuntime.PowerProfiles.RunAsync(cancellationToken),
             RunBrokerServerAsync(cancellationToken));
     }
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -868,6 +871,13 @@ static async Task HandleBrokerConnectionAsync(
                 return;
             }
 
+            if (request.Action == "power.status" && request.Arguments is not { Count: > 0 })
+            {
+                await WriteBrokerResponseAsync(pipe, BrokerResponse.Completed(request.RequestId, BrokerRuntime.PowerProfiles?.StatusJson
+                    ?? throw new InvalidOperationException("Power profiles are unavailable.")));
+                return;
+            }
+
             await BrokerRuntime.MutationGate.WaitAsync(cancellationToken);
             try
             {
@@ -898,6 +908,28 @@ static async Task HandleBrokerConnectionAsync(
                         updateResponse = BrokerResponse.Completed(request.RequestId, SignedManagerUpdateHost.ReadLastResult());
                     else updateResponse = BrokerResponse.Failed(request.RequestId, 2, "Unexpected manager-update arguments.");
                     await WriteBrokerResponseAsync(pipe, updateResponse);
+                    return;
+                }
+                if (request.Action == "power.configure")
+                {
+                    if (request.Arguments is not { Count: 2 } || !request.Arguments.TryGetValue("settings", out var settingsJson)
+                        || !request.Arguments.TryGetValue("revision", out var revisionText) || !int.TryParse(revisionText, out var revision) || revision < 0)
+                    {
+                        await WriteBrokerResponseAsync(pipe, BrokerResponse.Failed(request.RequestId, 2, "Invalid power-profile request."));
+                        return;
+                    }
+                    try
+                    {
+                        var parsed = BeszelAgentManager.Core.Updates.TufJson.Parse(Encoding.UTF8.GetBytes(settingsJson));
+                        var settings = JsonSerializer.Deserialize<PowerProfileSettings>(parsed.GetRawText())
+                            ?? throw new InvalidDataException("Invalid power-profile settings.");
+                        (BrokerRuntime.PowerProfiles ?? throw new InvalidOperationException("Power profiles are unavailable.")).Configure(settings, revision);
+                        await WriteBrokerResponseAsync(pipe, BrokerResponse.Completed(request.RequestId, BrokerRuntime.PowerProfiles.StatusJson));
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or JsonException)
+                    {
+                        await WriteBrokerResponseAsync(pipe, BrokerResponse.Failed(request.RequestId, 57, ex.Message));
+                    }
                     return;
                 }
                 if (request.Action == "agent.fingerprint.view")
@@ -2263,6 +2295,98 @@ static async Task<int> ApplyConfigurationAndReloadAsync()
     return result;
 }
 
+static async Task<bool> ApplyPowerEnvironmentAsync(string[] desired, bool restart, CancellationToken cancellationToken)
+{
+    PowerProfilePolicy.ValidateAppliedEnvironment(desired);
+    var nssm = FindNssmPath() ?? throw new IOException("NSSM was not found.");
+    var original = ReadPowerEnvironment();
+    try
+    {
+        RequirePowerOperationAllowed(cancellationToken);
+        if (!await WritePowerEnvironmentAsync(nssm, desired, cancellationToken)
+            || !ParameterMatches("AppEnvironmentExtra", ReadPowerEnvironment(), desired))
+            throw new IOException("Power-profile environment verification failed.");
+        if (restart)
+        {
+            RequirePowerOperationAllowed(cancellationToken);
+            using var controller = new ServiceController(serviceName);
+            // A stop outside the manager must not become an automatic start.
+            if (controller.Status == ServiceControllerStatus.Running)
+            {
+                await RestartPowerAgentAsync(cancellationToken);
+            }
+        }
+        return true;
+    }
+    catch
+    {
+        // Never launch recovery commands after shutdown/suspend begins. The saved
+        // baseline remains protected; a mismatch pauses automation on next startup.
+        if (!BrokerRuntime.Stopping && !BrokerRuntime.PowerSuspended && !NativePowerSource.IsShuttingDown() && !cancellationToken.IsCancellationRequested)
+        {
+            await WritePowerEnvironmentAsync(nssm, original, cancellationToken);
+            if (restart)
+            {
+                using var controller = new ServiceController(serviceName);
+                if (controller.Status == ServiceControllerStatus.Running) await RestartPowerAgentAsync(cancellationToken);
+            }
+        }
+        throw;
+    }
+}
+
+static void RequirePowerOperationAllowed(CancellationToken cancellationToken)
+{
+    cancellationToken.ThrowIfCancellationRequested();
+    if (BrokerRuntime.Stopping || BrokerRuntime.PowerSuspended || NativePowerSource.IsShuttingDown())
+        throw new OperationCanceledException("Power-profile work is paused for shutdown or suspend.", cancellationToken);
+}
+
+static string[] ReadPowerEnvironment()
+{
+    using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+    using var parameters = root.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Beszel Agent\Parameters")
+        ?? throw new IOException("Managed agent environment is unavailable.");
+    return parameters.GetValue("AppEnvironmentExtra") as string[] ?? [];
+}
+
+static async Task<bool> WritePowerEnvironmentAsync(string nssm, string[] environment, CancellationToken cancellationToken)
+{
+    RequirePowerOperationAllowed(cancellationToken);
+    var arguments = environment.Length > 0 ? new[] { "set", serviceName, "AppEnvironmentExtra" }.Concat(environment).ToArray()
+        : new[] { "reset", serviceName, "AppEnvironmentExtra" };
+    // Exactly one bounded NSSM invocation; no retry loop can spawn children during shutdown.
+    return (await RunProcessWithTimeoutAsync(nssm, arguments, TimeSpan.FromSeconds(10))).ExitCode == 0;
+}
+
+static async Task RestartPowerAgentAsync(CancellationToken cancellationToken)
+{
+    RequirePowerOperationAllowed(cancellationToken);
+    using var controller = new ServiceController(serviceName);
+    controller.Stop();
+    await WaitForPowerAgentStateAsync(controller, ServiceControllerStatus.Stopped, cancellationToken);
+    RequirePowerOperationAllowed(cancellationToken);
+    controller.Start();
+    await WaitForPowerAgentStateAsync(controller, ServiceControllerStatus.Running, cancellationToken);
+    await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
+    RequirePowerOperationAllowed(cancellationToken);
+    controller.Refresh();
+    if (controller.Status != ServiceControllerStatus.Running) throw new IOException("Agent did not remain running after switching power profiles.");
+}
+
+static async Task WaitForPowerAgentStateAsync(ServiceController controller, ServiceControllerStatus expected, CancellationToken cancellationToken)
+{
+    var elapsed = Stopwatch.StartNew();
+    while (elapsed.Elapsed < TimeSpan.FromSeconds(20))
+    {
+        RequirePowerOperationAllowed(cancellationToken);
+        controller.Refresh();
+        if (controller.Status == expected) return;
+        await Task.Delay(250, cancellationToken);
+    }
+    throw new IOException("Agent state change timed out during power-profile switching.");
+}
+
 static async Task DeleteLegacyScheduledTasksAsync()
 {
     await DeleteScheduledTaskAsync(updateTaskName);
@@ -2623,7 +2747,8 @@ static async Task<int> ConfigureServiceAsync(
     var logPath = AgentLogPath();
     Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
 
-    var environment = BuildAgentEnvironment(config);
+    var normalEnvironment = BuildAgentEnvironment(config);
+    var environment = BrokerRuntime.PowerProfiles?.ComposeNormalApply(normalEnvironment) ?? normalEnvironment;
     if (!string.IsNullOrWhiteSpace(hubUrlOverride))
     {
         environment =
@@ -2653,6 +2778,7 @@ static async Task<int> ConfigureServiceAsync(
 
         if (!restart)
         {
+            BrokerRuntime.PowerProfiles?.RecordNormalApply(normalEnvironment, environment);
             return 0;
         }
 
@@ -2667,6 +2793,7 @@ static async Task<int> ConfigureServiceAsync(
             throw new InvalidOperationException("Service did not remain running after configuration.");
         }
 
+        BrokerRuntime.PowerProfiles?.RecordNormalApply(normalEnvironment, environment);
         return 0;
     }
     catch (Exception ex)
@@ -3914,6 +4041,9 @@ internal static class ServiceDataRuntime
 
 internal static class BrokerRuntime
 {
+    public static PowerProfileHost? PowerProfiles { get; set; }
+    public static volatile bool PowerSuspended;
+    public static volatile bool Stopping;
     private static readonly object NetworkChangeSync = new();
     private static int _networkChanged;
     private static Timer? _networkChangeDebounceTimer;
@@ -3980,11 +4110,14 @@ internal sealed class BackgroundWindowsService : ServiceBase
         ServiceName = "BeszelAgentManager Background";
         CanStop = true;
         CanShutdown = true;
+        CanHandlePowerEvent = true;
         AutoLog = true;
     }
 
     protected override void OnStart(string[] args)
     {
+        BrokerRuntime.Stopping = false;
+        BrokerRuntime.PowerSuspended = false;
         _cancellation = new CancellationTokenSource();
         _worker = _run(_cancellation.Token);
         _ = _worker.ContinueWith(
@@ -3999,6 +4132,18 @@ internal sealed class BackgroundWindowsService : ServiceBase
         StopWorker();
     }
 
+    protected override bool OnPowerEvent(PowerBroadcastStatus powerStatus)
+    {
+        if (powerStatus == PowerBroadcastStatus.Suspend) BrokerRuntime.PowerSuspended = true;
+        else if (powerStatus is PowerBroadcastStatus.ResumeAutomatic or PowerBroadcastStatus.ResumeSuspend or PowerBroadcastStatus.ResumeCritical)
+        {
+            BrokerRuntime.PowerSuspended = false;
+            BrokerRuntime.PowerProfiles?.SignalResume();
+        }
+        BrokerRuntime.PowerProfiles?.Signal();
+        return true;
+    }
+
     protected override void OnShutdown()
     {
         StopWorker();
@@ -4007,6 +4152,7 @@ internal sealed class BackgroundWindowsService : ServiceBase
 
     private void StopWorker()
     {
+        BrokerRuntime.Stopping = true;
         _cancellation?.Cancel();
         try
         {

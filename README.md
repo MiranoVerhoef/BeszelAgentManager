@@ -22,6 +22,7 @@ Version 4 is a native .NET 10 and WinUI 3 application. Routine administrative ac
 - Optional Windows Defender exclusion with explicit consent.
 - Third-party antivirus allowlist instructions covering application, data, and process paths.
 - Guided temperature and SMART setup under Features, with read-only drive-health diagnostics.
+- Optional battery and plugged-in power profiles with selectable collection overrides and automatic restoration of normal settings.
 - Start hidden with Windows, close to tray, open the Hub URL, and display live service state.
 
 ## Supported systems
@@ -221,6 +222,25 @@ Its license, author credits and corresponding source archive are installed besid
 it under `app\helper\smartmontools`. Build-time dependency and executable hashes
 are pinned; replacing the approved version requires source changes and a new
 tested release. See [SMART validation](docs/smart-monitoring.md).
+
+### Laptop power profiles
+
+Open **Features → Power profiles → Configure...** to choose independent overrides
+for **On battery** and **Plugged in**. Profiles are off by default. Only listed
+collection variables change; removing an entry inherits its normal setting.
+For example, set battery `SMART_INTERVAL=4h` and plugged-in `SMART_INTERVAL=1h`,
+or select `SKIP_GPU=true` on battery. An explicitly empty `SMART_DEVICES` or `NICS`
+disables that collector; an absent override inherits the normal value.
+
+The background service handles switching while the UI is closed, after 30 seconds
+of stable power. A running agent restarts only when effective values differ; a
+stopped agent is never started. Unknown power/no battery leaves the current
+environment unchanged. Turning profiles off restores normal collection values.
+Saving profiles does not apply unrelated pending edits from Environment Tables
+or Connection. Normal Apply settings updates the saved baseline and retains the
+active profile's overrides. LHM overrides still require PawnIO.
+
+See [power-profile behavior, security and installer tests](docs/power-profiles.md).
 
 ## Releasing
 

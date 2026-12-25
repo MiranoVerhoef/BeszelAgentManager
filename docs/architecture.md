@@ -21,6 +21,7 @@ It owns:
 - periodic agent restarts;
 - daily agent-log rotation.
 - on-demand, bounded read-only SMART diagnostics using the packaged, pinned tool.
+- optional power profiles, stable-source detection, protected collection baselines and serialized environment transitions.
 
 Mutating operations share one semaphore, preventing tray, UI, and schedule actions from changing service state concurrently. Service start, stop, and restart operations return success only after the requested final state is verified.
 

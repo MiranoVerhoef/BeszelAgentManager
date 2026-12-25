@@ -58,6 +58,26 @@ internal sealed class BackgroundBrokerClient
 
     public Task<int> RotateAgentLogsAsync() => SendAsync("agent.logs.rotate");
 
+    public async Task<PowerProfileStatus> GetPowerProfileStatusAsync()
+    {
+        var response = await SendResponseAsync("power.status");
+        if (!response.Success) throw new InvalidOperationException(response.Message);
+        return JsonSerializer.Deserialize(response.Message, AppJsonContext.Default.PowerProfileStatus)
+            ?? throw new InvalidOperationException("Invalid power-profile response.");
+    }
+
+    public async Task<PowerProfileStatus> ConfigurePowerProfilesAsync(PowerProfileSettings settings, int revision)
+    {
+        var response = await SendResponseAsync("power.configure", new()
+        {
+            ["settings"] = JsonSerializer.Serialize(settings, AppJsonContext.Default.PowerProfileSettings),
+            ["revision"] = revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        });
+        if (!response.Success) throw new InvalidOperationException(response.Message);
+        return JsonSerializer.Deserialize(response.Message, AppJsonContext.Default.PowerProfileStatus)
+            ?? throw new InvalidOperationException("Invalid power-profile response.");
+    }
+
     public async Task<SmartDiagnosticReport> DiagnoseSmartAsync(CancellationToken cancellationToken = default)
     {
         var response = await SendResponseAsync("smart.diagnose", cancellationToken: cancellationToken);
@@ -202,7 +222,7 @@ internal sealed class BackgroundBrokerClient
     }
 
     private static bool IsStatusRequest(string action) =>
-        action is "agent.status" or "agent.version";
+        action is "agent.status" or "agent.version" or "power.status";
 
     private static bool IsAgentVersion(string value)
     {
