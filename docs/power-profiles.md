@@ -1,9 +1,14 @@
 # Laptop power profiles
 
 Power profiles are optional and off by default. Configure them under
-**Features → Power profiles → Configure...**. The two tabs hold independent
-**On battery** and **Plugged in** overrides. Start with no overrides; add only
-the values you want to change. Remove an entry to inherit its normal value.
+**Features → Power profiles → Configure...**. Add each setting once in the shared
+table and edit **On battery** and **Plugged in** side by side. Switches use
+**Yes / No / Use normal** with positive feature labels: GPU monitoring=No maps to
+`SKIP_GPU=true`, not false. The underlying environment name remains visible.
+New common switches and intervals get editable paired suggestions; adding a row
+does not enable profiles or apply anything until Save. Existing saved values
+are preserved. Unlisted/normal values inherit the baseline; removing a row
+resets both columns to normal settings.
 
 Example: battery `SMART_INTERVAL=4h`, plugged-in `SMART_INTERVAL=1h`, with
 `SKIP_GPU=true` only on battery. Changes can reduce collection activity, but
@@ -60,6 +65,10 @@ environment. After a service restart, saved profiles and baseline are retained.
   256 characters per value, bounded serialized settings and pipe request.
 - Credentials, Hub/listen/SSH connection controls, PATH/TEMP, file locations,
   commands and executable paths are not profile options.
+- Trailing empty REG_MULTI_SZ terminator entries from NSSM are ignored, never rewritten as
+  arguments. Explicit `SMART_DEVICES=` / `NICS=` values remain meaningful disables.
+  Internal empty entries, whitespace, malformed names, NUL/CR/LF and unsupported
+  variables remain rejected; later entries are never activated across a terminator.
 - NUL/CR/LF, duplicate case-insensitive names, unknown JSON fields and unknown
   names are rejected even in disabled profiles. Boolean values use `true`/`false`;
   durations are checked, with SMART_INTERVAL between 1m and 720h.
@@ -90,8 +99,12 @@ environment. After a service restart, saved profiles and baseline are retained.
    staged environment. Do not equate fixture tests with this Windows-service test.
 6. Remove one override, or turn profiles off and save. Confirm exact normal values
    return, including removal of a variable that was absent from normal settings.
-7. Cancel editing and verify saved profiles did not change. Try invalid boolean,
-   interval or control-character values; saving must be refused without mutation.
+7. Cancel editing and verify saved profiles did not change. Boolean fields should
+   offer Yes / No / Use normal; use an invalid interval to check refusal without
+   mutation. Add one switch and confirm both suggested columns are visible; change
+   either independently. GPU/Wi-Fi No must map to the corresponding SKIP flag=true.
+   Help should expand without a horizontal scrollbar. Regression coverage still
+   rejects invalid booleans and injected/control-character values at the broker.
 8. Leave a harmless normal configuration edit pending (do not use a production
    secret for this test). Switch profiles and verify only selected overrides change.
    Then explicitly Apply normal settings and verify the new baseline is retained.

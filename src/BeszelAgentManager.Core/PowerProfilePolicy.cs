@@ -40,13 +40,26 @@ public static class PowerProfilePolicy
 
     public static void ValidateAppliedEnvironment(IEnumerable<string> environment)
     {
-        foreach (var entry in environment)
+        _ = NormalizeAppliedEnvironment(environment);
+    }
+
+    public static string[] NormalizeAppliedEnvironment(IEnumerable<string> environment)
+    {
+        var entries = environment.ToArray();
+        var count = entries.Length;
+        // Only trailing REG_MULTI_SZ terminators are harmless. An empty element
+        // inside a block would end the native environment; never activate later entries.
+        while (count > 0 && entries[count - 1] == string.Empty) count--;
+        var result = entries[..count];
+        foreach (var entry in result)
         {
+            if (entry is null) throw new InvalidDataException("Invalid applied service entry.");
             var split = entry.IndexOf('=');
             if (split <= 0 || split > 128 || PrivilegedConfigurationValidator.IsUnsafeAppliedVariable(entry[..split])
                 || entry.Length > 16 * 1024 + 129 || entry.Any(c => c is '\0' or '\r' or '\n'))
                 throw new InvalidDataException("Applied agent environment is unsafe. Apply normal agent settings before using profiles.");
         }
+        return result;
     }
 
     public static PowerProfileSettings Normalize(PowerProfileSettings settings)
@@ -125,7 +138,7 @@ public static class PowerProfilePolicy
         var values = new Dictionary<string, string>(normal, StringComparer.OrdinalIgnoreCase);
         if (settings.Enabled && source != LaptopPowerSource.Unknown)
             foreach (var pair in source == LaptopPowerSource.Battery ? settings.Battery : settings.PluggedIn) values[pair.Key] = pair.Value;
-        return current.Where(entry => { var split = entry.IndexOf('='); return split <= 0 || !IsAllowed(entry[..split]); })
+        return NormalizeAppliedEnvironment(current).Where(entry => { var split = entry.IndexOf('='); return split <= 0 || !IsAllowed(entry[..split]); })
             .Concat(values.Select(pair => $"{pair.Key}={pair.Value}"))
             .Order(StringComparer.OrdinalIgnoreCase).ToArray();
     }
@@ -136,7 +149,7 @@ public static class PowerProfilePolicy
     public static PowerProfilePlan Plan(string[] actual, IReadOnlyDictionary<string, string> normal,
         IReadOnlyDictionary<string, string> lastWritten, PowerProfileSettings settings, LaptopPowerSource source, bool running)
     {
-        ValidateAppliedEnvironment(actual);
+        actual = NormalizeAppliedEnvironment(actual);
         var current = Collection(actual);
         if (!Same(current, lastWritten)) return new(actual, false, false, true);
         if (settings.Enabled && source == LaptopPowerSource.Unknown) return new(actual, false, false, false);

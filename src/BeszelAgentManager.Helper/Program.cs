@@ -2347,7 +2347,7 @@ static string[] ReadPowerEnvironment()
     using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
     using var parameters = root.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Beszel Agent\Parameters")
         ?? throw new IOException("Managed agent environment is unavailable.");
-    return parameters.GetValue("AppEnvironmentExtra") as string[] ?? [];
+    return PowerProfilePolicy.NormalizeAppliedEnvironment(parameters.GetValue("AppEnvironmentExtra") as string[] ?? []);
 }
 
 static async Task<bool> WritePowerEnvironmentAsync(string nssm, string[] environment, CancellationToken cancellationToken)

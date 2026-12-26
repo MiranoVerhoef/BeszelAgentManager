@@ -199,10 +199,9 @@ internal sealed class PowerProfileHost
         var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Beszel-Agent", "beszel-agent.exe");
         if ((!string.Equals(account, "LocalSystem", StringComparison.OrdinalIgnoreCase) && !string.Equals(account, @"NT AUTHORITY\SYSTEM", StringComparison.OrdinalIgnoreCase))
             || !string.Equals(parameters.GetValue("Application") as string, expected, StringComparison.OrdinalIgnoreCase)
-            || parameters.GetValue("AppEnvironment") is string[] { Length: > 0 })
+            || parameters.GetValue("AppEnvironment") is string[] replacement && replacement.Any(entry => entry.Length != 0))
             throw new IOException("Apply normal managed agent settings before using power profiles.");
-        environment = parameters.GetValue("AppEnvironmentExtra") as string[] ?? [];
-        PowerProfilePolicy.ValidateAppliedEnvironment(environment);
+        environment = PowerProfilePolicy.NormalizeAppliedEnvironment(parameters.GetValue("AppEnvironmentExtra") as string[] ?? []);
         using var controller = new ServiceController("Beszel Agent"); state = controller.Status;
         return true;
     }

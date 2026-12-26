@@ -226,7 +226,8 @@ tested release. See [SMART validation](docs/smart-monitoring.md).
 ### Laptop power profiles
 
 Open **Features → Power profiles → Configure...** to choose independent overrides
-for **On battery** and **Plugged in**. Profiles are off by default. Only listed
+for **On battery** and **Plugged in** side by side, adding each setting just once.
+Switches use Yes/No, with editable paired suggestions. Profiles are off by default. Only listed
 collection variables change; removing an entry inherits its normal setting.
 For example, set battery `SMART_INTERVAL=4h` and plugged-in `SMART_INTERVAL=1h`,
 or select `SKIP_GPU=true` on battery. An explicitly empty `SMART_DEVICES` or `NICS`

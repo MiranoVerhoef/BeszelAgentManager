@@ -170,4 +170,33 @@ public class PowerProfileTests
         var values = new Dictionary<string, string> { ["SENSORS"] = new('温', 256), ["NICS"] = new('网', 256), ["PRIMARY_SENSOR"] = new('温', 256) };
         Assert.Throws<InvalidDataException>(() => PowerProfilePolicy.Normalize(new() { Battery = values, PluggedIn = values }));
     }
+
+    [Fact]
+    public void EmptyNssmMultiStringTerminatorsAreNotUnsafeVariables()
+    {
+        string[] registry = [.. Normal, "SMART_DEVICES=", "", ""];
+        var normalized = PowerProfilePolicy.NormalizeAppliedEnvironment(registry);
+        Assert.DoesNotContain("", normalized);
+        Assert.Contains("SMART_DEVICES=", normalized);
+        var baseline = PowerProfilePolicy.Collection(normalized);
+        var plan = PowerProfilePolicy.Plan(registry, baseline, baseline, Settings(), LaptopPowerSource.Battery, true);
+        Assert.True(plan.NeedsApply);
+        Assert.DoesNotContain("", plan.Environment);
+        Assert.Contains("SMART_DEVICES=", plan.Environment);
+        Assert.Contains("TOKEN=secret", plan.Environment);
+    }
+
+    [Theory]
+    [InlineData(" ")][InlineData("\0")][InlineData("not-a-variable")][InlineData("PATH=C:\\evil")]
+    [InlineData("LHM=false\nPATH=C:\\evil")][InlineData("LHM=false\r")]
+    public void TerminatorNormalizationDoesNotAllowMalformedOrInjectedEntries(string value) =>
+        Assert.Throws<InvalidDataException>(() => PowerProfilePolicy.NormalizeAppliedEnvironment(["", value, ""]));
+
+    [Fact]
+    public void InternalTerminatorsDoNotActivateLaterVariables()
+    {
+        Assert.Throws<InvalidDataException>(() => PowerProfilePolicy.NormalizeAppliedEnvironment(["LHM=false", "", "LHM=true"]));
+        Assert.Empty(PowerProfilePolicy.NormalizeAppliedEnvironment(["", ""]));
+        Assert.Throws<InvalidDataException>(() => PowerProfilePolicy.NormalizeAppliedEnvironment([null!]));
+    }
 }
