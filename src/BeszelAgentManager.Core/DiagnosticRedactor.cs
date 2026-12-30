@@ -48,7 +48,7 @@ public static class DiagnosticRedactor
                 text = text.Replace(value, Hidden, StringComparison.Ordinal);
         text = Replace(text, @"-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|\z)", Hidden);
         // Drop the remainder of credential-bearing lines, including quoted CLI arguments.
-        text = Replace(text, @"(?im)^.*(?:\b(?:KEY|TOKEN|PASSWORD|PASSPHRASE|ALL_PROXY|AUTHORIZATION|GITHUB_TOKEN(?:_ENC)?)\b\s*[:=]|--(?:key|token|password)\b)[^\r\n]*", "[credential-bearing line redacted]");
+        text = Replace(text, @"(?im)^.*(?:\b(?:KEY|TOKEN|PROXMOX_TOKEN|PVEAPIToken|PASSWORD|PASSPHRASE|ALL_PROXY|AUTHORIZATION|GITHUB_TOKEN(?:_ENC)?)\b\s*[:=]|--(?:key|token|password)\b)[^\r\n]*", "[credential-bearing line redacted]");
         text = Replace(text, @"(?i)\b(?:https?|wss?|socks5h?)://[^\s<>""']+", "[URL redacted]");
         text = Replace(text, @"(?i)ssh-(?:rsa|ed25519)\s+[A-Za-z0-9+/=]+", "[public key redacted]");
         text = Replace(text, @"\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b", Hidden);

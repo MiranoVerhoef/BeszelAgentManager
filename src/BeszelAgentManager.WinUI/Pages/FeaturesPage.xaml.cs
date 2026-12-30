@@ -23,6 +23,8 @@ public sealed partial class FeaturesPage : Page
         try
         {
             var config = await _configService.LoadAsync();
+            ProxmoxStatusText.Text = FeatureConfiguration.GetProxmoxSetup(config).Token.Length == 0 ? "Setup: Not configured"
+                : config.LastAppliedFingerprint == config.ApplyFingerprint() ? "Setup: Applied; check Hub" : "Setup: Pending Apply";
             SmartStatusText.Text = FeatureConfiguration.IsSmartDisabled(config) ? "Discovery: Disabled"
                 : FeatureConfiguration.HasManualSmartDevices(config) ? "Discovery: Automatic + configured devices"
                 : "Discovery: Automatic";
@@ -44,6 +46,7 @@ public sealed partial class FeaturesPage : Page
         {
             SetupTemperaturesButton.IsEnabled = !_busy;
             SetupSmartButton.IsEnabled = !_busy;
+            SetupProxmoxButton.IsEnabled = !_busy;
         }
     }
 
@@ -51,7 +54,7 @@ public sealed partial class FeaturesPage : Page
     {
         if (_busy) return;
         _busy = true;
-        SetupSmartButton.IsEnabled = SetupTemperaturesButton.IsEnabled = false;
+        SetupProxmoxButton.IsEnabled = SetupSmartButton.IsEnabled = SetupTemperaturesButton.IsEnabled = false;
         FeatureInfoBar.IsOpen = false;
         try
         {
@@ -135,7 +138,7 @@ public sealed partial class FeaturesPage : Page
     {
         if (_busy) return;
         _busy = true;
-        SetupTemperaturesButton.IsEnabled = SetupSmartButton.IsEnabled = false;
+        SetupProxmoxButton.IsEnabled = SetupTemperaturesButton.IsEnabled = SetupSmartButton.IsEnabled = false;
         FeatureInfoBar.IsOpen = false;
         try
         {

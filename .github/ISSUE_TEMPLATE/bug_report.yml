@@ -7,7 +7,7 @@ body:
     id: version
     attributes:
       label: Manager version
-      placeholder: 4.21.5
+      placeholder: 4.22.0-rc1
     validations:
       required: true
   - type: dropdown

@@ -170,6 +170,9 @@ internal sealed class AgentConfig
         AddExtra("skip_systemd");
         AddExtra("skip_systemd_logs");
         AddExtra("skip_wifi");
+        // Adding catalog entries alone must not mark unchanged older settings dirty.
+        foreach (var key in new[] { "docker_stopped_containers", "proxmox_insecure_tls", "proxmox_node", "proxmox_token", "proxmox_url" })
+            if (ExtraFields.ContainsKey(key)) AddExtra(key);
 
         var builder = new StringBuilder();
         foreach (var item in values)

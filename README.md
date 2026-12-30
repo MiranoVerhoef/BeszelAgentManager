@@ -7,7 +7,7 @@ Version 4 is a native .NET 10 and WinUI 3 application. Routine administrative ac
 ## Features
 
 - Install, update, select supported versions, force-reinstall, or uninstall the Beszel agent. Privileged downgrades are blocked.
-- Configure `KEY`, `TOKEN`, `HUB_URL`, `LISTEN`, and Beszel v0.21 advanced environment variables, including `SKIP_WIFI`, `DOCKER_IMAGE_CHECK`, `SKIP_SYSTEMD_LOGS`, and `PACKAGE_UPDATES_INTERVAL`.
+- Configure `KEY`, `TOKEN`, `HUB_URL`, `LISTEN`, and supported advanced environment variables, including Beszel v0.22 stopped-container reporting and Proxmox API settings.
 - Windows Wi-Fi signal collection uses the agent's native WLAN support. Linux-only environment options are labelled in the picker; boolean overrides use literal `true` and `false`.
 - Start, stop, and restart the agent from the UI or tray.
 - Apply NSSM service and Windows Firewall settings.
@@ -23,6 +23,7 @@ Version 4 is a native .NET 10 and WinUI 3 application. Routine administrative ac
 - Optional Windows Defender exclusion with explicit consent.
 - Third-party antivirus allowlist instructions covering application, data, and process paths.
 - Guided temperature and SMART setup under Features, with read-only drive-health diagnostics.
+- Guided Proxmox setup under Features, using the existing agent's environment settings with a masked API token and explicit TLS-risk consent.
 - Optional battery and plugged-in power profiles with selectable collection overrides and automatic restoration of normal settings.
 - Start hidden with Windows, close to tray, open the Hub URL, and display live service state.
 
@@ -243,6 +244,14 @@ or Connection. Normal Apply settings updates the saved baseline and retains the
 active profile's overrides. LHM overrides still require PawnIO.
 
 See [power-profile behavior, security and installer tests](docs/power-profiles.md).
+
+## Proxmox and Beszel 0.22
+
+This beta aligns the manager version to 4.22.0. The five added variables are
+`DOCKER_STOPPED_CONTAINERS`, `PROXMOX_TOKEN`, `PROXMOX_URL`, `PROXMOX_NODE`, and
+`PROXMOX_INSECURE_TLS`. See [Proxmox setup and test steps](docs/proxmox.md).
+Hub and agent 0.22+ are required for Proxmox reporting. Guests are associated with
+the existing agent's system, not automatically registered as separate hosts.
 
 ## Support and contributions
 

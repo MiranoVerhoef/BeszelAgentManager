@@ -48,7 +48,7 @@ public sealed partial class FeaturesPage
     {
         if (_busy) return;
         _busy = _editingPower = true;
-        ConfigurePowerProfilesButton.IsEnabled = SetupTemperaturesButton.IsEnabled = SetupSmartButton.IsEnabled = false;
+        SetupProxmoxButton.IsEnabled = ConfigurePowerProfilesButton.IsEnabled = SetupTemperaturesButton.IsEnabled = SetupSmartButton.IsEnabled = false;
         try
         {
             var status = await _powerClient.GetPowerProfileStatusAsync();

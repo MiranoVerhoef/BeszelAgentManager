@@ -21,6 +21,7 @@ public static class PrivilegedConfigurationValidator
         "DISK_USAGE_CACHE",
         "DOCKER_HOST",
         "DOCKER_IMAGE_CHECK",
+        "DOCKER_STOPPED_CONTAINERS",
         "DOCKER_TIMEOUT",
         "EXCLUDE_CONTAINERS",
         "EXCLUDE_SMART",
@@ -37,6 +38,10 @@ public static class PrivilegedConfigurationValidator
         "NVML",
         "PACKAGE_UPDATES_INTERVAL",
         "PRIMARY_SENSOR",
+        "PROXMOX_INSECURE_TLS",
+        "PROXMOX_NODE",
+        "PROXMOX_TOKEN",
+        "PROXMOX_URL",
         "SENSORS",
         "SENSORS_TIMEOUT",
         "SERVICE_PATTERNS",
@@ -142,6 +147,8 @@ public static class PrivilegedConfigurationValidator
                     {
                         return ConfigurationValidationResult.Failed("ca_cert_file must be an absolute path on a local drive.");
                     }
+                    var optional = ValidateOptionalValue(name, mappedValue, activeValue.ValueKind);
+                    if (!optional.Success) return optional;
                 }
             }
         }
@@ -182,6 +189,8 @@ public static class PrivilegedConfigurationValidator
                 {
                     return ConfigurationValidationResult.Failed("CA_CERT_FILE must be an absolute path on a local drive.");
                 }
+                var optional = ValidateOptionalValue(name, value, valueProperty.ValueKind);
+                if (!optional.Success) return optional;
             }
         }
 
@@ -190,6 +199,37 @@ public static class PrivilegedConfigurationValidator
 
     public static bool IsSupportedOptionalVariable(string name) =>
         SupportedOptionalVariables.Contains(name);
+
+    public static ConfigurationValidationResult ValidateOptionalValue(string name, string value, JsonValueKind kind = JsonValueKind.String)
+    {
+        if (!IsSupportedOptionalVariable(name)) return ConfigurationValidationResult.Failed("Unsupported environment variable.");
+        if (!IsSafeValue(value, 16 * 1024)) return ConfigurationValidationResult.Failed("Environment value contains control characters or is too long.");
+        value = value.Trim();
+        if (value.Length == 0) return ConfigurationValidationResult.Successful; // Unset: keep upstream defaults.
+        name = name.ToUpperInvariant();
+        if (name is "DOCKER_STOPPED_CONTAINERS" or "PROXMOX_INSECURE_TLS" && value is not ("true" or "false"))
+            return ConfigurationValidationResult.Failed($"{name} must be true or false (or empty for the agent default).");
+        if (name is "PROXMOX_TOKEN" or "PROXMOX_URL" or "PROXMOX_NODE" && kind is not (JsonValueKind.String or JsonValueKind.Null))
+            return ConfigurationValidationResult.Failed($"{name} must be text.");
+        if (name == "PROXMOX_TOKEN")
+        {
+            var token = value.StartsWith("PVEAPIToken=", StringComparison.Ordinal) ? value[12..] : value;
+            if (!Regex.IsMatch(token, @"\A[^\s@!=]+@[^\s@!=]+![A-Za-z][A-Za-z0-9._-]*=\S+\z", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
+                return ConfigurationValidationResult.Failed("PROXMOX_TOKEN must use USER@REALM!TOKENID=SECRET format. The value is not logged.");
+        }
+        if (name == "PROXMOX_URL")
+        {
+            // Upstream also accepts a bare host:port and defaults its scheme to HTTPS.
+            var url = value.Contains("://", StringComparison.Ordinal) ? value : "https://" + value;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
+                || string.IsNullOrWhiteSpace(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo)
+                || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+                return ConfigurationValidationResult.Failed("PROXMOX_URL must be an HTTP/HTTPS API address without embedded credentials, query or fragment.");
+        }
+        if (name == "PROXMOX_NODE" && !Regex.IsMatch(value, @"\A[A-Za-z0-9][A-Za-z0-9._-]{0,252}\z", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
+            return ConfigurationValidationResult.Failed("PROXMOX_NODE must be a node name using letters, numbers, dots, underscores or hyphens; leave empty for auto-detection.");
+        return ConfigurationValidationResult.Successful;
+    }
 
     public static bool IsUnsafeAppliedVariable(string name) =>
         !ReservedAgentVariables.Contains(name) && !SupportedOptionalVariables.Contains(name);

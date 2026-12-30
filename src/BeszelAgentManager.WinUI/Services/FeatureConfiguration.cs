@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace BeszelAgentManager.WinUI.Services;
 
-internal static class FeatureConfiguration
+internal static partial class FeatureConfiguration
 {
     public static bool IsSmartDisabled(AgentConfig config) => SmartDevicesValue(config) == "";
 

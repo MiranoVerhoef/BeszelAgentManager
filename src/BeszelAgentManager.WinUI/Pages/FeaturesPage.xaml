@@ -76,6 +76,24 @@
                                 IsEnabled="False" HorizontalAlignment="Left" Click="ConfigurePowerProfilesButton_Click" />
                     </Grid>
                 </Border>
+                <Border Grid.Row="1" Grid.Column="1" Padding="10,8" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                    <Grid RowSpacing="6">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Proxmox monitoring" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <StackPanel Grid.Row="1" Spacing="2">
+                            <TextBlock x:Name="ProxmoxStatusText" Text="Setup: checking..." FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Text="Hub and agent 0.22+ required" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <Button x:Name="SetupProxmoxButton" Grid.Row="2" Content="Set up Proxmox..." MinHeight="28" Padding="10,3"
+                                IsEnabled="False" HorizontalAlignment="Left" Click="SetupProxmoxButton_Click" />
+                    </Grid>
+                </Border>
             </Grid>
             <InfoBar x:Name="FeatureInfoBar" IsOpen="False" IsClosable="True" />
         </StackPanel>
