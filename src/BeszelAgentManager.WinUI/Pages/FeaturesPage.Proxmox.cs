@@ -68,12 +68,13 @@ public sealed partial class FeaturesPage
                     : "Save setup now, then install/update the agent to 0.22+ and use Apply settings. The Hub must also be 0.22+.",
                 FontSize = 12, TextWrapping = TextWrapping.Wrap,
             });
-            panel.Children.Add(error);
+            panel.Children.Insert(1, error);
+            var scroll = new ScrollViewer { Content = panel, MaxHeight = 460, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot, Title = "Proxmox monitoring", PrimaryButtonText = "Save setup",
                 SecondaryButtonText = canApply ? "Save and apply" : "", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.None,
-                Content = new ScrollViewer { Content = panel, MaxHeight = 460, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
+                Content = scroll,
             };
             dialog.Resources["ContentDialogMaxWidth"] = 660d;
             async Task SaveAsync(ContentDialogButtonClickEventArgs args)
@@ -94,6 +95,7 @@ public sealed partial class FeaturesPage
                 catch (Exception ex)
                 {
                     args.Cancel = true; error.Message = ex.Message; error.IsOpen = true;
+                    scroll.ChangeView(null, 0, null);
                     App.Logger.Error($"Proxmox setup save failed: {ex.GetType().Name}");
                 }
                 finally { deferral.Complete(); }
@@ -102,10 +104,10 @@ public sealed partial class FeaturesPage
             dialog.SecondaryButtonClick += async (_, args) => await SaveAsync(args);
             var result = await dialog.ShowAsync();
             if (result == ContentDialogResult.None) return;
-            if (result == ContentDialogResult.Secondary) await App.MainWindow.ApplySettingsAsync();
+            var applySucceeded = result == ContentDialogResult.Secondary && await App.MainWindow.ApplySettingsWithResultAsync();
             var saved = await _configService.LoadAsync();
-            var applied = result == ContentDialogResult.Secondary && saved.LastAppliedFingerprint == saved.ApplyFingerprint();
-            ShowStatus(applied ? InfoBarSeverity.Success : InfoBarSeverity.Informational,
+            var applied = applySucceeded && saved.LastAppliedFingerprint == saved.ApplyFingerprint();
+            ShowStatus(applied ? InfoBarSeverity.Success : result == ContentDialogResult.Secondary ? InfoBarSeverity.Warning : InfoBarSeverity.Informational,
                 applied ? "Proxmox settings applied" : "Proxmox setup saved, not applied",
                 applied ? "Check the existing system's page in Beszel Hub for guest data. No new hosts were created or API connectivity verified."
                     : "Use Apply settings after agent setup/update. Collection has not been verified.");

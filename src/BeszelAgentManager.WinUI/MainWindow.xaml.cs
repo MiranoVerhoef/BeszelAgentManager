@@ -1015,9 +1015,11 @@ public sealed partial class MainWindow : Window
         await ApplySettingsAsync();
     }
 
-    public async Task ApplySettingsAsync()
+    public Task ApplySettingsAsync() => ApplySettingsWithResultAsync();
+
+    public async Task<bool> ApplySettingsWithResultAsync()
     {
-        if (!ApplySettingsButton.IsEnabled) return;
+        if (!ApplySettingsButton.IsEnabled) return false;
         ApplySettingsButton.IsEnabled = false;
         ApplySettingsButton.Content = "Applying...";
         App.Logger.Info("Apply settings requested");
@@ -1036,7 +1038,7 @@ public sealed partial class MainWindow : Window
                     InfoBarSeverity.Error,
                     "Conflicting retry settings",
                     "EXIT_ON_DNS_ERROR cannot be enabled together with WebSocket offline backoff. Remove EXIT_ON_DNS_ERROR under Environment or disable offline backoff under Extra.");
-                return;
+                return false;
             }
 
             await _configService.ValidateSavedConfigurationAsync();
@@ -1045,7 +1047,7 @@ public sealed partial class MainWindow : Window
             {
                 ShowGlobalStatus(InfoBarSeverity.Informational, "Settings saved",
                     "Use Install agent to install or repair the agent first. No service changes were made.");
-                return;
+                return false;
             }
 
             var currentFingerprint = config.ApplyFingerprint();
@@ -1061,12 +1063,12 @@ public sealed partial class MainWindow : Window
                     InfoBarSeverity.Informational,
                     "No changes to apply",
                     "The current settings and automatic update schedule are already applied.");
-                return;
+                return true;
             }
 
             if (serviceChangesPending)
             {
-                if (!await EnsurePawnIoForConfigurationAsync(config)) return;
+                if (!await EnsurePawnIoForConfigurationAsync(config)) return false;
                 var exitCode = await App.Broker.ApplyConfigurationAsync();
                 if (exitCode != 0)
                 {
@@ -1100,15 +1102,18 @@ public sealed partial class MainWindow : Window
                         ? "The Beszel Agent service configuration and automatic update schedule were updated."
                         : "The configuration was saved and the Beszel Agent service was restarted."
                     : "The automatic update schedule was updated. The Beszel Agent service was not restarted.");
+            return true;
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
             App.Logger.Info("Apply settings cancelled at UAC prompt");
+            return false;
         }
         catch (Exception ex)
         {
             App.Logger.Error($"Apply settings failed: {ex}");
             ShowGlobalStatus(InfoBarSeverity.Error, "Apply settings failed", ex.Message);
+            return false;
         }
         finally
         {

@@ -118,9 +118,9 @@ public sealed partial class FeaturesPage : Page
                 ShowStatus(InfoBarSeverity.Informational, "SMART setup saved", "Install the agent from Connection to start collecting.");
                 return;
             }
-            await App.MainWindow.ApplySettingsAsync();
+            var applySucceeded = await App.MainWindow.ApplySettingsWithResultAsync();
             current = await _configService.LoadAsync();
-            var applied = string.Equals(current.LastAppliedFingerprint, current.ApplyFingerprint(), StringComparison.OrdinalIgnoreCase);
+            var applied = applySucceeded && string.Equals(current.LastAppliedFingerprint, current.ApplyFingerprint(), StringComparison.OrdinalIgnoreCase);
             ShowStatus(applied ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
                 applied ? "SMART discovery enabled" : "SMART setup saved, not applied",
                 applied ? "Check Beszel Hub for readings from supported drives. Existing device settings were preserved."
@@ -186,9 +186,9 @@ public sealed partial class FeaturesPage : Page
                 ShowStatus(InfoBarSeverity.Informational, "Temperature setup saved", "Install the agent from Connection to start collecting.");
                 return;
             }
-            await App.MainWindow.ApplySettingsAsync();
+            var applySucceeded = await App.MainWindow.ApplySettingsWithResultAsync();
             current = await _configService.LoadAsync();
-            var applied = string.Equals(current.LastAppliedFingerprint, current.ApplyFingerprint(), StringComparison.OrdinalIgnoreCase);
+            var applied = applySucceeded && string.Equals(current.LastAppliedFingerprint, current.ApplyFingerprint(), StringComparison.OrdinalIgnoreCase);
             ShowStatus(applied ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
                 applied ? "Temperature monitoring enabled" : "Temperature setup saved, not applied",
                 applied ? "Check Beszel Hub for detected temperatures. Sensor availability depends on your hardware."

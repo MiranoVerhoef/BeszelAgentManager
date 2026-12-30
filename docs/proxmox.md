@@ -50,6 +50,9 @@ These credential/endpoint settings are not eligible for power-profile overrides.
    trusted certificate. Older/missing agents must offer save-only guidance.
 6. Clear the token and apply; confirm only Proxmox settings are removed and other
    monitoring/settings remain. Inspect a diagnostics ZIP for token redaction.
+7. Force an Apply failure on a disposable VM and verify the guide reports saved,
+   not applied. An old matching fingerprint must not turn a failed operation into
+   success. Invalid-input messages must be visible without searching below the form.
 
 Unit tests cover validation, mapping, precedence, preservation and redaction, not
 live Proxmox access, certificates, guest data, Windows installer UI or hardware.
