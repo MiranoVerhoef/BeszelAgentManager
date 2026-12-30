@@ -24,6 +24,7 @@ internal sealed class AgentConfig
     public bool HubUrlIpFallbackEnabled { get; set; }
 
     [JsonPropertyName("listen")]
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public int? Listen { get; set; }
 
     [JsonPropertyName("env_active_names")]

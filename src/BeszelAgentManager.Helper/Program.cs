@@ -962,6 +962,11 @@ static async Task HandleBrokerConnectionAsync(
                 BrokerRuntime.MutationGate.Release();
             }
         }
+        catch (AgentConfigurationException ex)
+        {
+            WriteBackgroundLog("WARN", ex.Message);
+            if (pipe.IsConnected) await WriteBrokerResponseAsync(pipe, BrokerResponse.Failed(request?.RequestId ?? string.Empty, 57, ex.Message));
+        }
         catch (Exception ex)
         {
             WriteBackgroundLog("ERROR", $"Broker request failed: {ex}");
@@ -1007,7 +1012,17 @@ static async Task<string?> ReadBoundedLineAsync(
 
 static async Task<int> ExecuteBrokerActionAsync(BrokerRequest request)
 {
+    ConfigurationRequestContext.ReportValidationErrors.Value = true;
+    if (request.Action is "agent.install" or "agent.update" or "agent.installVersion" or "config.apply" or "schedules.apply")
+    {
+        using var preflight = await LoadConfigurationAsync();
+        if (preflight is null) return 3;
+        if (request.Action is "agent.install" or "agent.update" or "agent.installVersion"
+            && string.IsNullOrWhiteSpace(ReadConfigString(preflight.RootElement, "key")))
+            throw new AgentConfigurationException("Enter the Public Key under Connection before installing or updating the agent.");
+    }
     var arguments = request.Arguments ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    if (LegacyAgentMigration.AcceptsRemoval(request)) return await RemoveOriginalAgentServiceAsync();
     return request.Action switch
     {
         "service.start" => await StartServiceAsync(serviceName),
@@ -1027,6 +1042,41 @@ static async Task<int> ExecuteBrokerActionAsync(BrokerRequest request)
         "manager.installVersion" => 58,
         _ => 2,
     };
+}
+
+static LegacyAgentSnapshot ReadOriginalAgentService()
+{
+    using var service = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + LegacyAgentMigration.ServiceName);
+    using var parameters = service?.OpenSubKey("Parameters");
+    var environment = parameters?.GetValue("AppEnvironment");
+    var extra = parameters?.GetValue("AppEnvironmentExtra");
+    return new(service is not null, parameters?.GetValue("Application", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? "",
+        service?.GetValue("ObjectName") as string ?? "",
+        [.. environment as string[] ?? [], .. extra as string[] ?? []], false,
+        parameters?.GetValue("AppParameters") as string ?? "",
+        environment is not null and not string[] || extra is not null and not string[]);
+}
+
+static async Task<int> RemoveOriginalAgentServiceAsync()
+{
+    // Fixed service only: never launch the discovered NSSM, application, WinGet or uninstall command.
+    var snapshot = ReadOriginalAgentService();
+    if (!snapshot.ServiceExists) return 0;
+    var migration = LegacyAgentMigration.Inspect(snapshot);
+    if (!migration.Supported) throw new AgentConfigurationException(migration.Message);
+    var stopped = await StopServiceAsync(LegacyAgentMigration.ServiceName);
+    if (stopped != 0) return stopped;
+    // Recheck identity settings after stopping, before deleting the registration.
+    if (!LegacyAgentMigration.Inspect(ReadOriginalAgentService()).Supported)
+        throw new AgentConfigurationException("The original service changed during migration. Review Windows Services before continuing.");
+    var deleted = await RunProcessAsync("sc.exe", ["delete", LegacyAgentMigration.ServiceName]);
+    if (deleted.ExitCode != 0) return deleted.ExitCode;
+    for (var attempt = 0; attempt < 30; attempt++)
+    {
+        if (!await ServiceExistsAsync(LegacyAgentMigration.ServiceName)) return 0;
+        await Task.Delay(500);
+    }
+    throw new AgentConfigurationException("Close Windows Services and try again; the old service is still marked for deletion.");
 }
 
 static async Task WriteBrokerResponseAsync(NamedPipeServerStream pipe, BrokerResponse response)
@@ -1485,16 +1535,31 @@ static async Task<JsonDocument?> LoadConfigurationAsync()
     {
         var read = await stream.ReadAsync(chunk);
         if (read == 0) break;
-        if (buffer.Length + read > 256 * 1024) throw new IOException("Configuration exceeds 256 KiB.");
+        if (buffer.Length + read > 256 * 1024)
+        {
+            const string message = "config.json exceeds 256 KiB. Export diagnostics from Logging.";
+            WriteBackgroundLog("WARN", message);
+            if (ConfigurationRequestContext.ReportValidationErrors.Value) throw new AgentConfigurationException(message);
+            return null;
+        }
         buffer.Write(chunk, 0, read);
     }
-    var parsed = BeszelAgentManager.Core.Updates.TufJson.Parse(buffer.ToArray());
+    JsonElement parsed;
+    try { parsed = BeszelAgentManager.Core.Updates.TufJson.Parse(buffer.ToArray()); }
+    catch (BeszelAgentManager.Core.Updates.UpdateMetadataException)
+    {
+        const string message = "config.json is not valid, unambiguous JSON. Export diagnostics from Logging; do not post the original config or credentials.";
+        WriteBackgroundLog("WARN", message);
+        if (ConfigurationRequestContext.ReportValidationErrors.Value) throw new AgentConfigurationException(message);
+        return null;
+    }
     var document = JsonDocument.Parse(parsed.GetRawText());
     var validation = PrivilegedConfigurationValidator.Validate(document.RootElement);
     if (!validation.Success)
     {
         WriteBackgroundLog("WARN", $"Configuration rejected: {validation.Message}");
         document.Dispose();
+        if (ConfigurationRequestContext.ReportValidationErrors.Value) throw new AgentConfigurationException(validation.Message);
         return null;
     }
     return document;
@@ -3349,9 +3414,12 @@ static async Task<bool> ServiceExistsAsync(string name)
 
 static async Task<int> InstallAgentBinaryAsync(string version, string downloadUrl, string checksumUrl)
 {
+    if (!await ServiceExistsAsync(serviceName) && ReadOriginalAgentService().ServiceExists)
+        throw new AgentConfigurationException("An original beszel-agent service exists. Use Install agent for guided migration before installing a second service.");
     // Check before replacing the binary or stopping an existing service. This
     // path is shared by automatic updates and selected-version installations.
     using var prerequisiteConfig = await LoadConfigurationAsync();
+    if (prerequisiteConfig is null) return File.Exists(Path.Combine(ProgramDataPath(), "BeszelAgentManager", "config.json")) ? 57 : 3;
     if (prerequisiteConfig is not null
         && PawnIoPrerequisite.IsRequired(BuildAgentEnvironment(prerequisiteConfig.RootElement))
         && !PawnIoPrerequisite.IsInstalled())
@@ -4074,6 +4142,13 @@ internal static class BrokerRuntime
     }
 
     public static bool ConsumeNetworkChange() => Interlocked.Exchange(ref _networkChanged, 0) == 1;
+}
+
+internal static class ConfigurationRequestContext
+{
+    // Set in the broker's async execution context, never a global last-error file.
+    // Background monitoring retains skip/log behavior for rejected configuration.
+    public static AsyncLocal<bool> ReportValidationErrors { get; } = new();
 }
 
 internal sealed class BackgroundRuntimeState

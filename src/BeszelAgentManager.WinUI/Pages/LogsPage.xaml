@@ -22,7 +22,7 @@
                 <ColumnDefinition Width="180" />
             </Grid.ColumnDefinitions>
             <CheckBox x:Name="DebugLoggingCheckBox" Content="Enable Manager Debug Logging" Click="DebugLoggingCheckBox_Click" />
-            <Button x:Name="ExportSupportBundleButton" Grid.Column="1" Content="Export Support Bundle" Click="ExportSupportBundleButton_Click" />
+            <Button x:Name="ExportSupportBundleButton" Grid.Column="1" Content="Export diagnostics" Click="ExportSupportBundleButton_Click" />
         </Grid>
         </Border>
 

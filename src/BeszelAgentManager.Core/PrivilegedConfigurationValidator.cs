@@ -76,12 +76,15 @@ public static class PrivilegedConfigurationValidator
 
         foreach (var propertyName in new[] { "hub_url", "hub_url_ip_fallback" })
         {
+            // A disabled, cached fallback is not used by the agent. Still reject
+            // control characters/types above, and validate its URL before enabling.
+            if (propertyName == "hub_url_ip_fallback" && (!config.TryGetProperty("hub_url_ip_fallback_enabled", out var enabled) || enabled.ValueKind != JsonValueKind.True)) continue;
             var value = config.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
                 ? property.GetString()?.Trim()
                 : null;
             if (!string.IsNullOrEmpty(value) && !IsSupportedHubUrl(value))
             {
-                return ConfigurationValidationResult.Failed($"{propertyName} must be an absolute HTTP, HTTPS, WS, or WSS URL.");
+                return ConfigurationValidationResult.Failed($"{propertyName} must be a complete http://, https://, ws:// or wss:// URL without embedded credentials.");
             }
         }
 
@@ -110,16 +113,19 @@ public static class PrivilegedConfigurationValidator
                 return ConfigurationValidationResult.Failed("env_active_names must contain at most 64 entries.");
             }
 
+            var activeIndex = -1;
             foreach (var item in activeNames.EnumerateArray())
             {
+                activeIndex++;
                 var name = item.ValueKind == JsonValueKind.String ? item.GetString()?.Trim() : null;
                 if (string.IsNullOrWhiteSpace(name) || name.Length > 128)
                 {
-                    return ConfigurationValidationResult.Failed("An active environment-variable name is invalid.");
+                    return ConfigurationValidationResult.Failed($"env_active_names[{activeIndex}] contains an invalid name.");
                 }
                 if (!IsSupportedOptionalVariable(name))
                 {
-                    return ConfigurationValidationResult.Failed($"{name} is not an allowlisted Beszel Agent variable.");
+                    var knownLegacy = name is "TOKEN_FILE" or "KEY_FILE" or "DATA_DIR" ? $" ({name})" : "";
+                    return ConfigurationValidationResult.Failed($"env_active_names[{activeIndex}]{knownLegacy} is unsupported. Remove that entry from Environment Tables; use the Connection fields for the public key, token, Hub URL and port.");
                 }
 
                 var configName = name.ToLowerInvariant();
@@ -147,14 +153,16 @@ public static class PrivilegedConfigurationValidator
                 return ConfigurationValidationResult.Failed("env_custom must contain at most 64 entries.");
             }
 
+            var customIndex = -1;
             foreach (var item in customVariables.EnumerateArray())
             {
+                customIndex++;
                 if (item.ValueKind != JsonValueKind.Object
                     || !item.TryGetProperty("name", out var nameProperty)
                     || !item.TryGetProperty("value", out var valueProperty)
                     || nameProperty.ValueKind != JsonValueKind.String)
                 {
-                    return ConfigurationValidationResult.Failed("A custom environment-variable entry is invalid.");
+                    return ConfigurationValidationResult.Failed($"env_custom[{customIndex}] must contain a name and a value.");
                 }
 
                 var name = nameProperty.GetString()?.Trim() ?? string.Empty;
@@ -162,11 +170,11 @@ public static class PrivilegedConfigurationValidator
                     || !Regex.IsMatch(name, @"\A[A-Za-z_][A-Za-z0-9_]{0,127}\z", RegexOptions.CultureInvariant)
                     || !IsSafeValue(value, 16 * 1024))
                 {
-                    return ConfigurationValidationResult.Failed("A custom environment variable contains an invalid name or value.");
+                    return ConfigurationValidationResult.Failed($"env_custom[{customIndex}] has an invalid name/value, control characters, or an oversized value.");
                 }
                 if (IsDeniedCustomVariable(name))
                 {
-                    return ConfigurationValidationResult.Failed($"Custom environment variable {name} is reserved or unsafe for a LocalSystem service.");
+                    return ConfigurationValidationResult.Failed($"env_custom[{customIndex}].name is reserved or unsupported. Remove that entry from Environment Tables; use Connection for the public key, token, Hub URL and port.");
                 }
                 if (string.Equals(name, "CA_CERT_FILE", StringComparison.OrdinalIgnoreCase)
                     && !string.IsNullOrWhiteSpace(value)

@@ -1,0 +1,27 @@
+name: Request bug diagnostics
+on:
+  issues:
+    types: [opened, edited, reopened, labeled]
+  issue_comment:
+    types: [created, edited, deleted]
+permissions:
+  contents: read
+concurrency:
+  group: diagnostics-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  request:
+    if: github.event.issue.pull_request == null && github.event.sender.type != 'Bot'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            await require('./.github/scripts/issue-diagnostics.cjs')({github, context});

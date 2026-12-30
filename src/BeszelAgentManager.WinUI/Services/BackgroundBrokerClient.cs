@@ -88,6 +88,8 @@ internal sealed class BackgroundBrokerClient
 
     public Task<int> ResetAgentFingerprintAsync() => SendAsync("agent.fingerprint.reset");
 
+    public Task<int> RemoveOriginalAgentServiceAsync() => SendAsync("migration.removeOriginalService");
+
     public Task<int> ImportAgentFingerprintAsync(string fingerprint) =>
         SendAsync("agent.fingerprint.import", new Dictionary<string, string> { ["fingerprint"] = fingerprint });
 
@@ -144,6 +146,10 @@ internal sealed class BackgroundBrokerClient
     private async Task<int> SendAsync(string action, Dictionary<string, string>? arguments = null)
     {
         var response = await SendResponseAsync(action, arguments);
+        if (!response.Success && response.ErrorCode == 57)
+            throw new AgentConfigurationException(response.Message == "The privileged action failed."
+                ? "Check the background-service log or export diagnostics from Logging for the rejected field."
+                : response.Message);
         return response.Success ? 0 : response.ErrorCode == 0 ? 1 : response.ErrorCode;
     }
 

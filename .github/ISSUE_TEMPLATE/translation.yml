@@ -1,0 +1,28 @@
+name: Translation request
+description: Propose a language or improve translated wording.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: "Read [the translation baseline](https://github.com/MiranoVerhoef/BeszelAgentManager/blob/main/docs/translation-contributing.md). Translation infrastructure is being reviewed in PR #76. Use the bug form for application failures; no diagnostics are needed for a wording request."
+  - type: input
+    id: locale
+    attributes:
+      label: Language and BCP 47 locale
+      placeholder: Dutch (nl-NL)
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Proposed scope or wording correction
+      description: Include resource keys or screenshots when available. Keep technical identifiers unchanged.
+    validations:
+      required: true
+  - type: textarea
+    id: reviewer
+    attributes:
+      label: Contribution and native-language review
+      description: Can you translate, review, or test the installed application?
+    validations:
+      required: true

@@ -14,7 +14,8 @@ Version 4 is a native .NET 10 and WinUI 3 application. Routine administrative ac
 - Automatically switch to an IP fallback when primary Hub DNS fails, then restore the primary after five successful checks.
 - Optionally reduce unreachable-Hub WebSocket retries with a persistent 1-to-60-minute backoff.
 - Schedule automatic agent updates, periodic restarts, and daily log rotation in the background service.
-- View manager and agent logs, rotate logs, and create a redacted support bundle.
+- View manager and agent logs, rotate logs, and export reviewed diagnostics from Logging.
+- Detect original WinGet/NSSM agent installations and offer explicit, guided migration of supported inline settings without automatic package removal.
 - View or reset the agent service's fingerprint through the secured background broker.
 - Install the latest approved manager release through signed metadata verification, with edition-preserving updates and unelevated reopening.
 - Browse older manager releases for explicit manual installation.
@@ -242,6 +243,21 @@ or Connection. Normal Apply settings updates the saved baseline and retains the
 active profile's overrides. LHM overrides still require PawnIO.
 
 See [power-profile behavior, security and installer tests](docs/power-profiles.md).
+
+## Support and contributions
+
+For bug reports, open **Logging → Export diagnostics** (called Export Support Bundle
+in older versions), review the ZIP and attach it through the bug-report form.
+Configuration strings and credentials are redacted on a best-effort basis; paths,
+hostnames or other personal data can remain in logs. Never upload the original
+config.json or signing keys. If startup/export fails, explain that in the report.
+Reports missing a ZIP are marked `needs-diagnostics`, not automatically closed.
+Report security problems privately through GitHub Security Advisories.
+
+See [agent migration](docs/agent-migration.md) for WinGet/manual transition limits
+and [the translation baseline](docs/translation-contributing.md) for language
+requests, contribution scope and review requirements. Translation integration is
+still under review; this is not an announcement of available languages.
 
 ## Releasing
 

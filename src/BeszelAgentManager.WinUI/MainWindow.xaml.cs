@@ -628,6 +628,19 @@ public sealed partial class MainWindow : Window
         }
 
         var status = await _systemStatusService.GetAgentStatusAsync();
+        if (!status.ServiceExists)
+        {
+            try
+            {
+                if (!await OfferOriginalAgentMigrationAsync()) return;
+            }
+            catch (Exception ex)
+            {
+                App.Logger.Error($"Agent migration could not complete: {ex.GetType().Name}");
+                ShowGlobalStatus(InfoBarSeverity.Error, "Migration not completed", ex.Message);
+                return;
+            }
+        }
         var confirmationTitle = status.AgentExeExists
             ? "Agent already installed"
             : "Install Beszel Agent?";
@@ -644,6 +657,7 @@ public sealed partial class MainWindow : Window
             async () =>
             {
                 await SaveConnectionConfigIfActiveAsync();
+                await _configService.ValidateSavedConfigurationAsync();
                 var exitCode = await App.Broker.InstallAgentAsync();
                 if (exitCode == 0)
                 {
@@ -656,6 +670,55 @@ public sealed partial class MainWindow : Window
             },
             "Beszel Agent was installed and configured.",
             afterSuccess: OfferDefenderExclusionAsync);
+    }
+
+    private async Task<bool> OfferOriginalAgentMigrationAsync()
+    {
+        var source = LegacyAgentMigrationService.Detect();
+        if (!source.ServiceExists && !source.WinGetRegistered) return true;
+        var inspected = BeszelAgentManager.Core.LegacyAgentMigration.Inspect(source);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = NavView.XamlRoot,
+            Title = source.WinGetRegistered ? "Existing WinGet agent detected" : "Existing agent service detected",
+            Content = inspected.Message + "\n\nNo uninstall command or existing agent executable will be run. You can uninstall the WinGet package later from Windows Installed Apps.",
+            PrimaryButtonText = inspected.Supported ? "Import settings" : source.ServiceExists ? "" : "Continue",
+            SecondaryButtonText = inspected.Supported ? "Use current settings" : "",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        var choice = await dialog.ShowAsync();
+        if (choice == ContentDialogResult.None) return false;
+        if (!source.ServiceExists) return true;
+        if (!inspected.Supported) return false;
+
+        await SaveConnectionConfigIfActiveAsync();
+        var config = await _configService.LoadAsync();
+        if (choice == ContentDialogResult.Primary)
+        {
+            LegacyAgentMigrationService.ImportMissing(config, inspected);
+            await _configService.SaveAsync(config);
+            // Replace the page so its stale text boxes cannot overwrite imported fields.
+            if (NavFrame.Content is ConnectionPage) NavFrame.Navigate(typeof(ConnectionPage));
+        }
+        await _configService.ValidateSavedConfigurationAsync();
+        if (!await EnsurePawnIoForConfigurationAsync(config)) return false;
+        if (string.IsNullOrWhiteSpace(config.Key))
+            throw new BeszelAgentManager.Core.AgentConfigurationException("Enter the Public Key under Connection before removing the original service.");
+
+        var removal = new ContentDialog
+        {
+            XamlRoot = NavView.XamlRoot,
+            Title = "Replace the original agent service?",
+            Content = "This stops and removes only the original beszel-agent service registration. Monitoring pauses until Install agent completes. Its files, logs, WinGet package and default agent data are kept. Imported settings have been saved even if you cancel now.",
+            PrimaryButtonText = "Remove old service",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await removal.ShowAsync() != ContentDialogResult.Primary) return false;
+        var code = await App.Broker.RemoveOriginalAgentServiceAsync();
+        if (code != 0) throw new InvalidOperationException($"The old service was not removed (code {code}). Nothing was uninstalled; review Windows Services before continuing.");
+        return true;
     }
 
     private async Task<bool> EnsureBackgroundServiceAvailableAsync()
@@ -973,6 +1036,15 @@ public sealed partial class MainWindow : Window
                     InfoBarSeverity.Error,
                     "Conflicting retry settings",
                     "EXIT_ON_DNS_ERROR cannot be enabled together with WebSocket offline backoff. Remove EXIT_ON_DNS_ERROR under Environment or disable offline backoff under Extra.");
+                return;
+            }
+
+            await _configService.ValidateSavedConfigurationAsync();
+            var agentStatus = await _systemStatusService.GetAgentStatusAsync();
+            if (!agentStatus.ServiceExists || !agentStatus.AgentExeExists)
+            {
+                ShowGlobalStatus(InfoBarSeverity.Informational, "Settings saved",
+                    "Use Install agent to install or repair the agent first. No service changes were made.");
                 return;
             }
 

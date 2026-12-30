@@ -11,6 +11,10 @@ on:
       - tools/**
       - installer/**
       - .github/workflows/release.yml
+      - .github/scripts/**
+      - .github/ISSUE_TEMPLATE/**
+      - .github/workflows/issue-diagnostics.yml
+      - docs/translation-contributing.md
   push:
     branches:
       - main
@@ -86,6 +90,8 @@ jobs:
       - name: Restore and test
         shell: pwsh
         run: |
+          node --test tests/issue-diagnostics.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Issue diagnostics tests failed" }
           dotnet restore .\BeszelAgentManager.sln
           if ($LASTEXITCODE -ne 0) {
             throw "Solution restore failed"

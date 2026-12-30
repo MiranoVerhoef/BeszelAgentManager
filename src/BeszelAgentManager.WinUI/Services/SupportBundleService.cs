@@ -1,15 +1,18 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
+using BeszelAgentManager.Core;
+using BeszelAgentManager.Core.Updates;
 
 namespace BeszelAgentManager.WinUI.Services;
 
-internal sealed partial class SupportBundleService
+internal sealed class SupportBundleService
 {
+    private string[] _configuredValues = [];
+
     public async Task<string> CreateAsync(CancellationToken cancellationToken = default)
     {
+        _configuredValues = [];
         var outputDir = Path.Combine(ManagerPaths.DataDir, "support_bundles");
         Directory.CreateDirectory(outputDir);
         var outputPath = Path.Combine(outputDir, $"support-bundle-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
@@ -27,6 +30,8 @@ internal sealed partial class SupportBundleService
             await File.WriteAllTextAsync(Path.Combine(tempDir, "scheduled-tasks.txt"),
                 "Schedules are owned by the background service. Unrelated Windows tasks are not collected.", cancellationToken);
             await WriteSystemDetailsAsync(Path.Combine(tempDir, "system-details.txt"), cancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(tempDir, "REVIEW-BEFORE-SHARING.txt"),
+                "Credentials and configuration strings are redacted on a best-effort basis. Review every file before sharing: logs can still contain personal paths, hostnames or hardware information. Never attach the original config.json or signing keys.", cancellationToken);
             ZipFile.CreateFromDirectory(tempDir, outputPath, CompressionLevel.Optimal, false);
             return outputPath;
         }
@@ -42,51 +47,41 @@ internal sealed partial class SupportBundleService
         }
     }
 
-    private static async Task WriteRedactedConfigAsync(string destination, CancellationToken cancellationToken)
+    private async Task WriteRedactedConfigAsync(string destination, CancellationToken cancellationToken)
     {
         if (!File.Exists(ManagerPaths.ConfigPath))
         {
             return;
         }
 
-        var node = JsonNode.Parse(await File.ReadAllTextAsync(ManagerPaths.ConfigPath, cancellationToken));
-        if (node is JsonObject obj)
+        try
         {
-            if (obj.ContainsKey("key"))
+            using var stream = new FileStream(ManagerPaths.ConfigPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length > 256 * 1024) throw new UpdateMetadataException("Configuration too large.");
+            var bytes = new byte[256 * 1024 + 1];
+            var size = 0;
+            while (size < bytes.Length)
             {
-                obj["key"] = "***redacted***";
+                var read = await stream.ReadAsync(bytes.AsMemory(size), cancellationToken);
+                if (read == 0) break;
+                size += read;
             }
-            if (obj.ContainsKey("token"))
-            {
-                obj["token"] = "***redacted***";
-            }
-            if (obj.ContainsKey("github_token_enc"))
-            {
-                obj["github_token_enc"] = "***redacted***";
-            }
-            if (obj.ContainsKey("all_proxy"))
-            {
-                obj["all_proxy"] = "***redacted***";
-            }
-            if (obj["env_custom"] is JsonArray customVariables)
-            {
-                foreach (var item in customVariables.OfType<JsonObject>())
-                {
-                    if (string.Equals(item["name"]?.GetValue<string>()?.Trim(), "ALL_PROXY", StringComparison.OrdinalIgnoreCase))
-                    {
-                        item["value"] = "***redacted***";
-                    }
-                }
-            }
+            var root = TufJson.Parse(bytes.AsSpan(0, size).ToArray());
+            _configuredValues = DiagnosticRedactor.ConfiguredStrings(root).ToArray();
+            await File.WriteAllTextAsync(destination, DiagnosticRedactor.Configuration(root), cancellationToken);
+            var validation = PrivilegedConfigurationValidator.Validate(root);
+            await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(destination)!, "configuration-validation.txt"),
+                validation.Success ? "Configuration validation passed." : validation.Message, cancellationToken);
         }
-
-        await File.WriteAllTextAsync(
-            destination,
-            node?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? "{}",
-            cancellationToken);
+        catch (UpdateMetadataException)
+        {
+            await File.WriteAllTextAsync(destination, "{}", cancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(destination)!, "configuration-validation.txt"),
+                "Configuration is invalid, ambiguous, empty or oversized. Original content was omitted for privacy.", cancellationToken);
+        }
     }
 
-    private static async Task CopyRedactedAsync(string source, string destination, CancellationToken cancellationToken)
+    private async Task CopyRedactedAsync(string source, string destination, CancellationToken cancellationToken)
     {
         if (!File.Exists(source))
         {
@@ -94,9 +89,7 @@ internal sealed partial class SupportBundleService
         }
 
         var text = await ReadSharedTextAsync(source, 5_000_000, cancellationToken);
-        text = SecretRegex().Replace(text, "$1=***redacted***");
-        text = SshKeyRegex().Replace(text, "ssh-$1 ***redacted***");
-        text = GuidRegex().Replace(text, "***redacted***");
+        text = DiagnosticRedactor.Text(text, _configuredValues);
         await File.WriteAllTextAsync(destination, text, cancellationToken);
     }
 
@@ -109,7 +102,7 @@ internal sealed partial class SupportBundleService
         return await reader.ReadToEndAsync(cancellationToken);
     }
 
-    private static async Task WriteCommandAsync(
+    private async Task WriteCommandAsync(
         string destination,
         string fileName,
         string[] arguments,
@@ -142,7 +135,7 @@ internal sealed partial class SupportBundleService
         var output = await process.StandardOutput.ReadToEndAsync(cancellationToken);
         output += await process.StandardError.ReadToEndAsync(cancellationToken);
         await process.WaitForExitAsync(cancellationToken);
-        await File.WriteAllTextAsync(destination, output, cancellationToken);
+        await File.WriteAllTextAsync(destination, DiagnosticRedactor.Text(output, _configuredValues), cancellationToken);
     }
 
     private static async Task WriteSystemDetailsAsync(string destination, CancellationToken cancellationToken)
@@ -150,8 +143,6 @@ internal sealed partial class SupportBundleService
         var lines = new[]
         {
             $"Timestamp={DateTime.Now:O}",
-            $"MachineName={Environment.MachineName}",
-            $"UserName={Environment.UserName}",
             $"OS={Environment.OSVersion}",
             $"ProcessArchitecture={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}",
             $"ProgramFiles={ManagerPaths.ProgramFiles}",
@@ -161,12 +152,4 @@ internal sealed partial class SupportBundleService
         await File.WriteAllLinesAsync(destination, lines, cancellationToken);
     }
 
-    [GeneratedRegex(@"(?im)\b(KEY|TOKEN|ALL_PROXY)\s*[:=]\s*[^\s\r\n]+")]
-    private static partial Regex SecretRegex();
-
-    [GeneratedRegex(@"ssh-(rsa|ed25519)\s+[A-Za-z0-9+/=]+", RegexOptions.IgnoreCase)]
-    private static partial Regex SshKeyRegex();
-
-    [GeneratedRegex(@"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", RegexOptions.IgnoreCase)]
-    private static partial Regex GuidRegex();
 }

@@ -109,8 +109,8 @@ public sealed partial class LogsPage : Page
             App.Logger.Info($"Support bundle created: {path}");
             App.MainWindow.ShowActionStatus(
                 InfoBarSeverity.Success,
-                "Support bundle exported",
-                path);
+                "Diagnostics exported",
+                $"Review the ZIP before sharing; personal paths or hostnames may remain. {path}");
             OpenFolder(Path.GetDirectoryName(path) ?? ManagerPaths.DataDir);
         }
         catch (Exception ex)
