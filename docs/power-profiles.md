@@ -2,9 +2,11 @@
 
 Power profiles are optional and off by default. Configure them under
 **Features → Power profiles → Configure...**. Add each setting once in the shared
-table and edit **On battery** and **Plugged in** side by side. Switches use
-**Yes / No / Use normal** with positive feature labels: GPU monitoring=No maps to
-`SKIP_GPU=true`, not false. The underlying environment name remains visible.
+table and edit **On battery** and **Plugged in** side by side. Rows and the add
+picker show the raw environment names, just like Environment Tables. Switches use
+**true / false / Use normal** literally: `SKIP_GPU=true` skips GPU collection.
+No friendly-name inversion is applied. Existing saved values are unchanged.
+The compact Power profiles tile matches the temperature/SMART cards.
 New common switches and intervals get editable paired suggestions; adding a row
 does not enable profiles or apply anything until Save. Existing saved values
 are preserved. Unlisted/normal values inherit the baseline; removing a row
@@ -100,9 +102,10 @@ environment. After a service restart, saved profiles and baseline are retained.
 6. Remove one override, or turn profiles off and save. Confirm exact normal values
    return, including removal of a variable that was absent from normal settings.
 7. Cancel editing and verify saved profiles did not change. Boolean fields should
-   offer Yes / No / Use normal; use an invalid interval to check refusal without
+   offer true / false / Use normal; use an invalid interval to check refusal without
    mutation. Add one switch and confirm both suggested columns are visible; change
-   either independently. GPU/Wi-Fi No must map to the corresponding SKIP flag=true.
+   either independently. SKIP_GPU=true and SKIP_WIFI=true must remain literal true
+   values when reopening and saving; the variable picker must show raw names.
    Help should expand without a horizontal scrollbar. Regression coverage still
    rejects invalid booleans and injected/control-character values at the broker.
 8. Leave a harmless normal configuration edit pending (do not use a production

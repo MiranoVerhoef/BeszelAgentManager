@@ -4,12 +4,16 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Padding="8" Spacing="8">
-            <Grid ColumnSpacing="8">
+            <Grid ColumnSpacing="8" RowSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Border Padding="10,8" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                     <Grid RowSpacing="6">
                         <Grid.RowDefinitions>
@@ -54,19 +58,25 @@
                         <Button Grid.Row="2" Content="Coming soon" IsEnabled="False" MinHeight="28" Padding="10,3" />
                     </Grid>
                 </Border>
+                <Border Grid.Row="1" Padding="10,8" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                    <Grid RowSpacing="6">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Power profiles" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <StackPanel Grid.Row="1" Spacing="2">
+                            <TextBlock x:Name="PowerProfileSummaryText" Text="Status: checking..." FontSize="12" TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="PowerProfileMessageText" FontSize="12" TextTrimming="CharacterEllipsis" MinHeight="16"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <Button x:Name="ConfigurePowerProfilesButton" Grid.Row="2" Content="Configure..." MinHeight="28" Padding="10,3"
+                                IsEnabled="False" HorizontalAlignment="Left" Click="ConfigurePowerProfilesButton_Click" />
+                    </Grid>
+                </Border>
             </Grid>
-            <Border Padding="10,8" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <StackPanel Spacing="3">
-                        <TextBlock Text="Power profiles" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="PowerProfileSummaryText" Text="Checking background service..." FontSize="12" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="PowerProfileMessageText" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    </StackPanel>
-                    <Button x:Name="ConfigurePowerProfilesButton" Grid.Column="1" Content="Configure..." MinHeight="28" Padding="10,3"
-                            IsEnabled="False" VerticalAlignment="Center" Click="ConfigurePowerProfilesButton_Click"/>
-                </Grid>
-            </Border>
             <InfoBar x:Name="FeatureInfoBar" IsOpen="False" IsClosable="True" />
         </StackPanel>
     </ScrollViewer>

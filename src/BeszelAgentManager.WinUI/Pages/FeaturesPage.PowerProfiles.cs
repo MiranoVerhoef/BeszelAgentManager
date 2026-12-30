@@ -27,14 +27,18 @@ public sealed partial class FeaturesPage
         try
         {
             var status = await _powerClient.GetPowerProfileStatusAsync();
-            PowerProfileSummaryText.Text = $"{(status.Settings.Enabled ? "On" : "Off")} · Power: {status.PowerSource} · Active: {status.ActiveProfile}";
+            PowerProfileSummaryText.Text = $"Status: {(status.Settings.Enabled ? "On" : "Off")} · {status.ActiveProfile}";
+            ToolTipService.SetToolTip(PowerProfileSummaryText, $"Power: {status.PowerSource} · Active: {status.ActiveProfile}");
             PowerProfileMessageText.Text = status.Message;
+            ToolTipService.SetToolTip(PowerProfileMessageText, status.Message);
             ConfigurePowerProfilesButton.IsEnabled = status.Available && !_busy;
         }
         catch
         {
             PowerProfileSummaryText.Text = "Background service unavailable";
             PowerProfileMessageText.Text = "Install this test build's background service to configure power profiles.";
+            ToolTipService.SetToolTip(PowerProfileSummaryText, null);
+            ToolTipService.SetToolTip(PowerProfileMessageText, PowerProfileMessageText.Text);
             ConfigurePowerProfilesButton.IsEnabled = false;
         }
         finally { _readingPower = false; }
@@ -63,7 +67,7 @@ public sealed partial class FeaturesPage
             content.Children.Add(heading);
             content.Children.Add(new TextBlock
             {
-                Text = "Add a setting once, then choose its battery and plugged-in values.", FontSize = 12, TextWrapping = TextWrapping.Wrap,
+                Text = "Add an environment variable once, then set its battery and plugged-in values.", FontSize = 12, TextWrapping = TextWrapping.Wrap,
             });
             content.Children.Add(editor.Content);
             content.Children.Add(new TextBlock
@@ -78,8 +82,8 @@ public sealed partial class FeaturesPage
                 {
                     FontSize = 12, TextWrapping = TextWrapping.Wrap,
                     Text = "Use normal (or a blank value) keeps your usual setting. Removing a row resets both columns. Suggested pairs are editable before saving; each profile supports up to 12 overrides.\n\n"
-                        + "Yes enables the feature shown, including GPU and Wi-Fi monitoring. The raw environment name is shown below it; SKIP flags are translated automatically.\n\n"
-                        + "For SMART devices and network interfaces, Disabled explicitly disables that collector; Custom lets you specify devices or interfaces. Durations use values such as 4h or 10m.\n\n"
+                        + "Names and true / false values match Environment Tables. SKIP_GPU=true and SKIP_WIFI=true skip their respective collectors; values are not inverted.\n\n"
+                        + "For SMART_DEVICES and NICS, Disabled stores an empty value; Custom lets you specify devices or interfaces. Durations use values such as 4h or 10m.\n\n"
                         + "A stopped agent stays stopped. Other pending configuration edits are not applied. Turning profiles off restores normal collection settings.",
                 },
             });
@@ -137,7 +141,7 @@ public sealed partial class FeaturesPage
         var validations = new List<Func<string?>>();
         var count = new TextBlock { FontSize = 12 };
         var header = RowGrid();
-        AddHeader("Setting", 0); AddHeader("On battery", 1); AddHeader("Plugged in", 2);
+        AddHeader("Environment variable", 0); AddHeader("On battery", 1); AddHeader("Plugged in", 2);
         void AddHeader(string text, int column)
         {
             var label = new TextBlock { Text = text, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
@@ -146,8 +150,8 @@ public sealed partial class FeaturesPage
         var add = new Grid { ColumnSpacing = 8 };
         add.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         add.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var picker = new ComboBox { PlaceholderText = "Choose a setting...", HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 300 };
-        AutomationProperties.SetName(picker, "Setting to add to both power profiles");
+        var picker = new ComboBox { PlaceholderText = "Choose an environment variable...", HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 300 };
+        AutomationProperties.SetName(picker, "Environment variable to add to both power profiles");
         var button = new Button { Content = "Add", IsEnabled = false, MinHeight = 30, Padding = new Thickness(12, 3, 12, 3) };
         Grid.SetColumn(button, 1); add.Children.Add(picker); add.Children.Add(button);
         picker.SelectionChanged += (_, _) => button.IsEnabled = picker.SelectedItem is ComboBoxItem && names.Count < 24;
@@ -171,17 +175,15 @@ public sealed partial class FeaturesPage
             rows.Children.Clear(); validations.Clear();
             empty.Visibility = names.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             header.Visibility = names.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-            foreach (var name in names.OrderBy(PowerProfilePresentation.Label).ToArray())
+            foreach (var name in names.OrderBy(name => name, StringComparer.Ordinal).ToArray())
             {
                 var row = RowGrid();
-                var label = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-                label.Children.Add(new TextBlock { Text = PowerProfilePresentation.Label(name), FontSize = 13, TextWrapping = TextWrapping.Wrap });
-                label.Children.Add(new TextBlock { Text = name, FontSize = 11, Opacity = .65 });
+                var label = new TextBlock { Text = name, FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
                 row.Children.Add(label);
                 var battery = ValueEditor(name, settings.Battery, "On battery"); Grid.SetColumn(battery, 1); row.Children.Add(battery);
                 var plugged = ValueEditor(name, settings.PluggedIn, "Plugged in"); Grid.SetColumn(plugged, 2); row.Children.Add(plugged);
                 var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 }, Width = 30, MinWidth = 30, MinHeight = 30, Padding = new Thickness(4), VerticalAlignment = VerticalAlignment.Center };
-                var removeLabel = "Remove " + PowerProfilePresentation.Label(name) + " from both profiles";
+                var removeLabel = "Remove " + name + " from both profiles";
                 ToolTipService.SetToolTip(remove, removeLabel); AutomationProperties.SetName(remove, removeLabel);
                 remove.Click += (_, _) => { settings.Battery.Remove(name); settings.PluggedIn.Remove(name); names.Remove(name); Render(); };
                 Grid.SetColumn(remove, 3); row.Children.Add(remove); rows.Children.Add(row);
@@ -189,8 +191,8 @@ public sealed partial class FeaturesPage
             picker.Items.Clear();
             foreach (var name in PowerProfilePresentation.Available(names))
             {
-                var item = new ComboBoxItem { Content = new TextBlock { Text = PowerProfilePresentation.Label(name), TextWrapping = TextWrapping.Wrap, MaxWidth = 420 }, Tag = name };
-                ToolTipService.SetToolTip(item, name); picker.Items.Add(item);
+                var item = new ComboBoxItem { Content = new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 }, Tag = name };
+                picker.Items.Add(item);
             }
             picker.SelectedIndex = -1; button.IsEnabled = false; UpdateCount();
         }
@@ -198,17 +200,17 @@ public sealed partial class FeaturesPage
         FrameworkElement ValueEditor(string name, Dictionary<string, string> values, string source)
         {
             values.TryGetValue(name, out var value);
-            var accessibleName = PowerProfilePresentation.Label(name) + " — " + source;
+            var accessibleName = name + " — " + source;
             if (PowerProfilePresentation.IsBoolean(name) || name == "LOG_LEVEL")
             {
-                var choices = PowerProfilePresentation.IsBoolean(name) ? new[] { PowerProfilePresentation.Normal, PowerProfilePresentation.Yes, PowerProfilePresentation.No }
+                var choices = PowerProfilePresentation.IsBoolean(name) ? new[] { PowerProfilePresentation.Normal, PowerProfilePresentation.True, PowerProfilePresentation.False }
                     : new[] { PowerProfilePresentation.Normal, "debug", "info", "warn", "error" };
-                var selected = PowerProfilePresentation.IsBoolean(name) ? PowerProfilePresentation.BooleanChoice(name, value) : value ?? PowerProfilePresentation.Normal;
+                var selected = PowerProfilePresentation.IsBoolean(name) ? PowerProfilePresentation.BooleanChoice(value) : value ?? PowerProfilePresentation.Normal;
                 var select = Choice(choices, selected); AutomationProperties.SetName(select, accessibleName);
                 select.SelectionChanged += (_, _) =>
                 {
                     if (select.SelectedItem is not string choice) return;
-                    var raw = PowerProfilePresentation.IsBoolean(name) ? PowerProfilePresentation.BooleanValue(name, choice) : choice == PowerProfilePresentation.Normal ? null : choice;
+                    var raw = PowerProfilePresentation.IsBoolean(name) ? PowerProfilePresentation.BooleanValue(choice) : choice == PowerProfilePresentation.Normal ? null : choice;
                     if (raw is null) values.Remove(name); else values[name] = raw;
                     UpdateCount();
                 };
@@ -236,7 +238,7 @@ public sealed partial class FeaturesPage
                 }
                 mode.SelectionChanged += (_, _) => Update(); text.TextChanged += (_, _) => Update();
                 text.Visibility = value is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
-                validations.Add(() => mode.SelectedItem as string == "Custom" && string.IsNullOrWhiteSpace(text.Text) ? $"Enter a custom value for {PowerProfilePresentation.Label(name)} ({source}), or choose Disabled / Use normal." : null);
+                validations.Add(() => mode.SelectedItem as string == "Custom" && string.IsNullOrWhiteSpace(text.Text) ? $"Enter a custom value for {name} ({source}), or choose Disabled / Use normal." : null);
                 return cell;
             }
             text.TextChanged += (_, _) => { if (string.IsNullOrWhiteSpace(text.Text)) values.Remove(name); else values[name] = text.Text; UpdateCount(); };

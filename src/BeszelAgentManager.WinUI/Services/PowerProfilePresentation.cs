@@ -2,34 +2,24 @@ using BeszelAgentManager.Core;
 
 namespace BeszelAgentManager.WinUI.Services;
 
-// Friendly questions have positive semantics, including inverse SKIP_* flags.
-// Only UI presentation/default suggestions change; stored values remain canonical.
+// Match Environment Tables: raw names and literal values, without inverting SKIP_*.
+// Stored settings and editable paired suggestions are unchanged.
 internal static class PowerProfilePresentation
 {
     public const string Normal = "Use normal";
-    public const string Yes = "Yes";
-    public const string No = "No";
+    public const string True = "true";
+    public const string False = "false";
 
     public static bool IsBoolean(string name) => name is "LHM" or "NVML" or "SKIP_GPU" or "SKIP_WIFI" or "DOCKER_IMAGE_CHECK";
-    private static bool IsInverted(string name) => name is "SKIP_GPU" or "SKIP_WIFI";
-    public static string Label(string name) => name switch
+    public static string BooleanChoice(string? value) => value ?? Normal;
+
+    public static string? BooleanValue(string choice) => choice switch
     {
-        "LHM" => "Temperature monitoring", "NVML" => "NVIDIA NVML monitoring",
-        "SKIP_GPU" => "GPU monitoring", "SKIP_WIFI" => "Wi-Fi signal monitoring",
-        "DOCKER_IMAGE_CHECK" => "Container image checks", "SMART_INTERVAL" => "SMART check interval",
-        "DISK_USAGE_CACHE" => "Disk usage cache", "DOCKER_TIMEOUT" => "Docker timeout",
-        "SENSORS_TIMEOUT" => "Sensor timeout", "SMART_DEVICES" => "SMART devices",
-        "SMART_DEVICES_SEPARATOR" => "SMART device separator", "NICS" => "Network interfaces",
-        "SENSORS" => "Temperature sensors", "PRIMARY_SENSOR" => "Primary temperature sensor",
-        "GPU_COLLECTOR" => "GPU collectors", "LOG_LEVEL" => "Agent logging",
-        "EXCLUDE_SMART" => "Excluded SMART drives", "EXCLUDE_CONTAINERS" => "Excluded containers", _ => name,
+        Normal => null,
+        True => True,
+        False => False,
+        _ => throw new ArgumentException("Choose true, false or Use normal.", nameof(choice)),
     };
-
-    public static string BooleanChoice(string name, string? value) => value is null ? Normal
-        : (value == "true") != IsInverted(name) ? Yes : No;
-
-    public static string? BooleanValue(string name, string choice) => choice == Normal ? null
-        : ((choice == Yes) != IsInverted(name)) ? "true" : "false";
 
     public static void AddSuggestions(PowerProfileSettings settings, string name)
     {
@@ -48,5 +38,5 @@ internal static class PowerProfilePresentation
     }
 
     public static IReadOnlyList<string> Available(IEnumerable<string> rows) => PowerProfilePolicy.Names
-        .Except(rows, StringComparer.OrdinalIgnoreCase).OrderBy(Label).ToArray();
+        .Except(rows, StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.Ordinal).ToArray();
 }
