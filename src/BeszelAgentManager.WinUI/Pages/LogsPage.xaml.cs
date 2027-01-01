@@ -18,8 +18,7 @@ public sealed partial class LogsPage : Page
     private bool _refreshing;
     private bool _loadingConfig;
     private bool _loadingLogFiles;
-    private long _lastFileLength = -1;
-    private DateTime _lastFileWriteUtc = DateTime.MinValue;
+    private readonly Dictionary<string, (long Length, DateTime WriteUtc)> _fileStates = new(StringComparer.OrdinalIgnoreCase);
 
     public LogsPage()
     {
@@ -157,7 +156,7 @@ public sealed partial class LogsPage : Page
     private void LoadLogFiles()
     {
         _loadingLogFiles = true;
-        var selectedPath = (LogSelector.SelectedItem as LogFileItem)?.Path;
+        var previous = LogSelector.SelectedItem as LogFileItem;
         var files = _logReaderService.ListManagerLogFiles();
         LogSelector.Items.Clear();
 
@@ -173,7 +172,8 @@ public sealed partial class LogsPage : Page
             return;
         }
 
-        var selected = files.FirstOrDefault(file => string.Equals(file.Path, selectedPath, StringComparison.OrdinalIgnoreCase)) ?? files[0];
+        var selected = files.FirstOrDefault(file => string.Equals(file.Path, previous?.Path, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(file.BackgroundPath, previous?.BackgroundPath, StringComparison.OrdinalIgnoreCase)) ?? files[0];
         LogSelector.SelectedItem = selected;
         _loadingLogFiles = false;
     }
@@ -189,13 +189,21 @@ public sealed partial class LogsPage : Page
         RefreshButton.IsEnabled = false;
         try
         {
-            var selected = LogSelector.SelectedItem as LogFileItem;
-            var path = selected?.Path ?? ManagerPaths.ManagerLogPath;
-            ManagerLogFileText.Text = $"Current file: {path}";
-            var text = await _logReaderService.ReadTailFilteredAsync(path, SelectedTypeFilter());
+            var selected = LogSelector.SelectedItem as LogFileItem
+                ?? new LogFileItem("Current", ManagerPaths.ManagerLogPath, ManagerPaths.BackgroundServiceLogPath);
+            ManagerLogFileText.Text = selected.BackgroundPath is null
+                ? $"Current file: {selected.Path}"
+                : "Current app + background-service logs (read-only combined view)";
+            // Snapshot before reading so a write during the read triggers the next refresh.
+            var states = selected.Paths.ToDictionary(path => path, FileState, StringComparer.OrdinalIgnoreCase);
+            var filter = SelectedTypeFilter();
+            var text = await _logReaderService.ReadCurrentAsync(selected, filter);
             SetLogText(text);
             QueueScrollToBottom();
-            UpdateKnownFileState(path);
+            _fileStates.Clear();
+            foreach (var state in states) _fileStates[state.Key] = state.Value;
+            if (!Equals(LogSelector.SelectedItem, selected) || filter != SelectedTypeFilter())
+                _fileStates.Clear(); // A selection changed during the asynchronous read; refresh it next tick.
         }
         finally
         {
@@ -207,8 +215,7 @@ public sealed partial class LogsPage : Page
     private async Task RefreshLiveLogAsync()
     {
         if (LogSelector.SelectedItem is LogFileItem selected
-            && string.Equals(selected.Path, ManagerPaths.ManagerLogPath, StringComparison.OrdinalIgnoreCase)
-            && HasSelectedFileChanged(selected.Path))
+            && selected.Paths.Any(path => !_fileStates.TryGetValue(path, out var previous) || previous != FileState(path)))
         {
             await RefreshLogAsync();
         }
@@ -237,32 +244,16 @@ public sealed partial class LogsPage : Page
         }
     }
 
-    private bool HasSelectedFileChanged(string path)
+    private static (long Length, DateTime WriteUtc) FileState(string path)
     {
         try
         {
             var file = new FileInfo(path);
-            return file.Exists
-                && (file.Length != _lastFileLength || file.LastWriteTimeUtc != _lastFileWriteUtc);
+            return file.Exists ? (file.Length, file.LastWriteTimeUtc) : (-1, DateTime.MinValue);
         }
         catch
         {
-            return false;
-        }
-    }
-
-    private void UpdateKnownFileState(string path)
-    {
-        try
-        {
-            var file = new FileInfo(path);
-            _lastFileLength = file.Exists ? file.Length : -1;
-            _lastFileWriteUtc = file.Exists ? file.LastWriteTimeUtc : DateTime.MinValue;
-        }
-        catch
-        {
-            _lastFileLength = -1;
-            _lastFileWriteUtc = DateTime.MinValue;
+            return (-1, DateTime.MinValue);
         }
     }
 

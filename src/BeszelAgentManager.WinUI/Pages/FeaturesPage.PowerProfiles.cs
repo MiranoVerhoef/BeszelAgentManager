@@ -105,11 +105,13 @@ public sealed partial class FeaturesPage
                         pawnIoLink.Visibility = Visibility.Visible;
                         throw new InvalidOperationException("LHM requires PawnIO 2.0 or newer. Install the official signed driver, restart Windows if requested, then save again.");
                     }
+                    App.Logger.Info("Power-profile settings save requested");
                     var saved = await _powerClient.ConfigurePowerProfilesAsync(validated, status.Revision);
                     ShowStatus(InfoBarSeverity.Informational, "Power profiles saved", saved.Message);
                 }
                 catch (Exception ex)
                 {
+                    App.Logger.Warning("Power-profile settings were not saved. Review the error in the editor.");
                     args.Cancel = true; error.Message = ex.Message; error.IsOpen = true;
                     scroll.ChangeView(null, 0, null);
                 }

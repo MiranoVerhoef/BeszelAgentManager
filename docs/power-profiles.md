@@ -41,6 +41,18 @@ battery savings depend on hardware and collectors; no particular saving is promi
   Shutdown prevents new recovery commands. A mismatched environment pauses
   automation rather than repeatedly overwriting it.
 
+## Logging
+
+Power-profile save requests, service-side saves, automatic transitions and failures
+appear in **Logging → Current (app + background service)**, the default live view.
+Entries identify their App/Service source. Saving is logged separately from actual
+application after the stable-power delay; completion includes the agent's final
+state. Selecting an equal profile logs once that no restart was necessary, not on
+every poll. No credentials or raw environment values are added to these entries.
+Individual app/service files remain selectable and live-refresh independently.
+The combined view only reads both files; the service still writes exclusively to
+its protected log, including while the UI is closed.
+
 ## Normal settings and pending edits
 
 On first setup, the baseline comes from the **currently applied** managed agent

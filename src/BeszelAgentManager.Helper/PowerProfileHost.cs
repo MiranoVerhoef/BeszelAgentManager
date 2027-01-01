@@ -169,7 +169,11 @@ internal sealed class PowerProfileHost
         var desiredCollection = PowerProfilePolicy.Collection(desired);
         if (!plan.NeedsApply)
         {
-            if (_state.ActiveSource != target) { var same = Clone(); same.ActiveSource = target; Save(same); }
+            if (_state.ActiveSource != target)
+            {
+                var same = Clone(); same.ActiveSource = target; Save(same);
+                _log("INFO", $"Power profile selected: {Label(target)}; effective collection settings unchanged; no restart needed.");
+            }
             _message = _state.Settings.Enabled ? "Active; no environment change or restart needed." : "Power profiles are off; normal settings are restored.";
             Publish(); return;
         }
@@ -184,7 +188,7 @@ internal sealed class PowerProfileHost
         Save(next);
         TryReadManagedEnvironment(out _, out var finalState);
         _message = finalState == ServiceControllerStatus.Running ? "Profile applied; agent is running." : "Profile applied; agent remains stopped.";
-        _log("INFO", $"Power profile completed: {Label(target)}.");
+        _log("INFO", $"Power profile completed: {Label(target)}; agent {(finalState == ServiceControllerStatus.Running ? "running" : "stopped")}.");
         Publish();
     }
 

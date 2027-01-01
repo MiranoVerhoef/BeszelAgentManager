@@ -4,10 +4,13 @@ internal sealed class LogReaderService
 {
     public IReadOnlyList<LogFileItem> ListManagerLogFiles()
     {
-        var files = new List<LogFileItem>();
+        var files = new List<LogFileItem>
+        {
+            new("Current (app + background service)", ManagerPaths.ManagerLogPath, ManagerPaths.BackgroundServiceLogPath),
+        };
         if (File.Exists(ManagerPaths.ManagerLogPath))
         {
-            files.Add(new LogFileItem("Current (manager.log)", ManagerPaths.ManagerLogPath));
+            files.Add(new LogFileItem("App (manager.log)", ManagerPaths.ManagerLogPath));
         }
         if (File.Exists(ManagerPaths.BackgroundServiceLogPath))
         {
@@ -146,6 +149,22 @@ internal sealed class LogReaderService
     {
         var content = await ReadTailAsync(path, maxLines, cancellationToken: cancellationToken);
         return FilterLogText(content, typeFilter);
+    }
+
+    public async Task<string> ReadCurrentAsync(LogFileItem selected, string typeFilter = "All",
+        CancellationToken cancellationToken = default)
+    {
+        if (selected.BackgroundPath is null)
+            return await ReadTailFilteredAsync(selected.Path, typeFilter, cancellationToken: cancellationToken);
+
+        var sources = new List<(string Source, string Content)>();
+        // Missing files are normal during first setup. Re-evaluated on every live refresh.
+        foreach (var (source, path) in new[] { ("App", selected.Path), ("Service", selected.BackgroundPath) })
+            if (File.Exists(path))
+                sources.Add((source, await ReadTailAsync(path, cancellationToken: cancellationToken)));
+
+        var merged = LogTimeline.Merge(sources);
+        return string.IsNullOrEmpty(merged) ? "(No current app or background-service logs yet.)" : FilterLogText(merged, typeFilter);
     }
 
     private static string FilterLogText(string content, string typeFilter)
