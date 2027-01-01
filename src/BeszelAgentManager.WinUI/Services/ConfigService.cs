@@ -6,6 +6,31 @@ namespace BeszelAgentManager.WinUI.Services;
 
 internal sealed class ConfigService
 {
+    public async Task ValidateSavedConfigurationAsync(CancellationToken cancellationToken = default)
+    {
+        if (!File.Exists(ManagerPaths.ConfigPath)) throw new AgentConfigurationException("Save Connection settings first.");
+        using var stream = new FileStream(ManagerPaths.ConfigPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (stream.Length is 0 or > 256 * 1024) throw new AgentConfigurationException("config.json is empty or too large. Export diagnostics from Logging.");
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, cancellationToken)) > 0)
+        {
+            if (buffer.Length + read > 256 * 1024) throw new AgentConfigurationException("config.json is too large. Export diagnostics from Logging.");
+            buffer.Write(chunk, 0, read);
+        }
+        try
+        {
+            var raw = BeszelAgentManager.Core.Updates.TufJson.Parse(buffer.ToArray());
+            var validation = PrivilegedConfigurationValidator.Validate(raw);
+            if (!validation.Success) throw new AgentConfigurationException(validation.Message);
+        }
+        catch (BeszelAgentManager.Core.Updates.UpdateMetadataException)
+        {
+            throw new AgentConfigurationException("config.json is invalid or ambiguous. Export diagnostics from Logging; do not share the original config.");
+        }
+    }
+
     public async Task<AgentConfig> LoadAsync(CancellationToken cancellationToken = default)
     {
         if (!File.Exists(ManagerPaths.ConfigPath))

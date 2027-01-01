@@ -20,6 +20,7 @@ function Clear-GeneratedBin([string]$relative) {
 
 Push-Location $root
 try {
+    & (Join-Path $root 'tools\Prepare-SmartDiagnostics.ps1')
     foreach ($edition in @('bundled','lite')) {
         Clear-GeneratedBin 'src\BeszelAgentManager.WinUI\bin'
         Clear-GeneratedBin 'src\BeszelAgentManager.Helper\bin'

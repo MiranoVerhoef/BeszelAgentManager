@@ -7,20 +7,24 @@ Version 4 is a native .NET 10 and WinUI 3 application. Routine administrative ac
 ## Features
 
 - Install, update, select supported versions, force-reinstall, or uninstall the Beszel agent. Privileged downgrades are blocked.
-- Configure `KEY`, `TOKEN`, `HUB_URL`, `LISTEN`, and Beszel v0.21 advanced environment variables, including `SKIP_WIFI`, `DOCKER_IMAGE_CHECK`, `SKIP_SYSTEMD_LOGS`, and `PACKAGE_UPDATES_INTERVAL`.
+- Configure `KEY`, `TOKEN`, `HUB_URL`, `LISTEN`, and supported advanced environment variables, including Beszel v0.22 stopped-container reporting and Proxmox API settings.
 - Windows Wi-Fi signal collection uses the agent's native WLAN support. Linux-only environment options are labelled in the picker; boolean overrides use literal `true` and `false`.
 - Start, stop, and restart the agent from the UI or tray.
 - Apply NSSM service and Windows Firewall settings.
 - Automatically switch to an IP fallback when primary Hub DNS fails, then restore the primary after five successful checks.
 - Optionally reduce unreachable-Hub WebSocket retries with a persistent 1-to-60-minute backoff.
 - Schedule automatic agent updates, periodic restarts, and daily log rotation in the background service.
-- View manager and agent logs, rotate logs, and create a redacted support bundle.
+- View manager and agent logs, rotate logs, and export reviewed diagnostics from Logging.
+- Detect original WinGet/NSSM agent installations and offer explicit, guided migration of supported inline settings without automatic package removal.
 - View or reset the agent service's fingerprint through the secured background broker.
 - Install the latest approved manager release through signed metadata verification, with edition-preserving updates and unelevated reopening.
 - Browse older manager releases for explicit manual installation.
 - Optional manager-update notifications, prerelease checks, skipped versions, and tray status.
 - Optional Windows Defender exclusion with explicit consent.
 - Third-party antivirus allowlist instructions covering application, data, and process paths.
+- Guided temperature and SMART setup under Features, with read-only drive-health diagnostics.
+- Guided Proxmox setup under Features, using the existing agent's environment settings with a masked API token and explicit TLS-risk consent.
+- Optional battery and plugged-in power profiles with selectable collection overrides and automatic restoration of normal settings.
 - Start hidden with Windows, close to tray, open the Hub URL, and display live service state.
 
 ## Supported systems
@@ -128,11 +132,13 @@ Prerequisites:
 - Windows 10/11 x64
 - .NET 10 SDK
 - Inno Setup 6
+- 7-Zip (to extract the checksum-pinned SMART diagnostic dependency; no vendor installer is executed)
 - PowerShell 7 recommended
 
 Restore, test, and build:
 
 ```powershell
+.\tools\Prepare-SmartDiagnostics.ps1
 dotnet restore BeszelAgentManager.sln
 dotnet test tests\BeszelAgentManager.Core.Tests\BeszelAgentManager.Core.Tests.csproj -c Release
 dotnet build BeszelAgentManager.sln -c Release -p:Platform=x64
@@ -189,6 +195,78 @@ is an explicit user action, not an unattended background-service download.
 Registration does not guarantee every sensor works: Windows security policy or
 unsupported hardware can still prevent readings. Other collectors such as NVML
 and SMART are not made dependent on PawnIO. Disabling LHM remains possible.
+
+### SMART monitoring
+
+Open **Features → Set up SMART...** to review automatic discovery or check drives.
+The Windows agent already bundles smartctl and discovers supported drives. The
+guide removes an explicit empty `SMART_DEVICES` only after consent; manual targets,
+`SMART_DEVICES_SEPARATOR`, `EXCLUDE_SMART` and `SMART_INTERVAL` are preserved.
+Applying settings restarts the agent and applies any other saved pending changes.
+
+**Check drives** runs a separate, on-demand read-only diagnostic through the
+background broker. It uses checksum-pinned smartctl 7.5 from the protected manager
+installation, not the agent's temporary extracted copy or PATH. It reads at most
+16 standard targets, skips standby drives where supported, and caches results for
+one minute. It never runs self-tests, changes drive settings, installs drivers or
+forces controller probing. Missing data is not reported as healthy; virtual-disk
+data is not proof of physical drive health. The diagnostic snapshot is independent
+of what the agent has successfully sent to the Hub.
+
+USB bridges and RAID controllers may hide physical disks. Controller-specific
+targets are displayed as **Unverified**, not automatically probed or fixed. Array
+health is separate from individual drive SMART, and physical RAID compatibility
+still requires tests with that controller and Windows driver. Disk-monitoring setup
+remains **Coming soon**.
+
+The bundled smartctl is an unmodified smartmontools 7.5 executable, GPL-2.0-or-later.
+Its license, author credits and corresponding source archive are installed beside
+it under `app\helper\smartmontools`. Build-time dependency and executable hashes
+are pinned; replacing the approved version requires source changes and a new
+tested release. See [SMART validation](docs/smart-monitoring.md).
+
+### Laptop power profiles
+
+Open **Features → Power profiles → Configure...** to choose independent overrides
+for **On battery** and **Plugged in** side by side, adding each setting just once.
+Switches use Yes/No, with editable paired suggestions. Profiles are off by default. Only listed
+collection variables change; removing an entry inherits its normal setting.
+For example, set battery `SMART_INTERVAL=4h` and plugged-in `SMART_INTERVAL=1h`,
+or select `SKIP_GPU=true` on battery. An explicitly empty `SMART_DEVICES` or `NICS`
+disables that collector; an absent override inherits the normal value.
+
+The background service handles switching while the UI is closed, after 30 seconds
+of stable power. A running agent restarts only when effective values differ; a
+stopped agent is never started. Unknown power/no battery leaves the current
+environment unchanged. Turning profiles off restores normal collection values.
+Saving profiles does not apply unrelated pending edits from Environment Tables
+or Connection. Normal Apply settings updates the saved baseline and retains the
+active profile's overrides. LHM overrides still require PawnIO.
+
+See [power-profile behavior, security and installer tests](docs/power-profiles.md).
+
+## Proxmox and Beszel 0.22
+
+This beta aligns the manager version to 4.22.0. The five added variables are
+`DOCKER_STOPPED_CONTAINERS`, `PROXMOX_TOKEN`, `PROXMOX_URL`, `PROXMOX_NODE`, and
+`PROXMOX_INSECURE_TLS`. See [Proxmox setup and test steps](docs/proxmox.md).
+Hub and agent 0.22+ are required for Proxmox reporting. Guests are associated with
+the existing agent's system, not automatically registered as separate hosts.
+
+## Support and contributions
+
+For bug reports, open **Logging → Export diagnostics** (called Export Support Bundle
+in older versions), review the ZIP and attach it through the bug-report form.
+Configuration strings and credentials are redacted on a best-effort basis; paths,
+hostnames or other personal data can remain in logs. Never upload the original
+config.json or signing keys. If startup/export fails, explain that in the report.
+Reports missing a ZIP are marked `needs-diagnostics`, not automatically closed.
+Report security problems privately through GitHub Security Advisories.
+
+See [agent migration](docs/agent-migration.md) for WinGet/manual transition limits
+and [the translation baseline](docs/translation-contributing.md) for language
+requests, contribution scope and review requirements. Translation integration is
+still under review; this is not an announcement of available languages.
 
 ## Releasing
 

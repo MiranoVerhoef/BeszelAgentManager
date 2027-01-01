@@ -13,7 +13,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\BeszelAgentManager.Core\BeszelAgentManager.Core.csproj" />
     <Compile Include="..\..\src\BeszelAgentManager.WinUI\Services\AgentConfig.cs" Link="AgentConfig.cs" />
+    <Compile Include="..\..\src\BeszelAgentManager.WinUI\Services\LegacyAgentMigrationService.cs" Link="LegacyAgentMigrationService.cs" />
     <Compile Include="..\..\src\BeszelAgentManager.WinUI\Services\FeatureConfiguration.cs" Link="FeatureConfiguration.cs" />
+    <Compile Include="..\..\src\BeszelAgentManager.WinUI\Services\FeaturePresentation.cs" Link="FeaturePresentation.cs" />
+    <Compile Include="..\..\src\BeszelAgentManager.WinUI\Services\FeatureConfiguration.Proxmox.cs" Link="FeatureConfiguration.Proxmox.cs" />
+    <Compile Include="..\..\src\BeszelAgentManager.WinUI\Services\PowerProfilePresentation.cs" Link="PowerProfilePresentation.cs" />
+    <Compile Include="..\..\src\BeszelAgentManager.WinUI\Services\LogTimeline.cs" Link="LogTimeline.cs" />
+    <Compile Include="..\..\src\BeszelAgentManager.WinUI\Services\LogFileItem.cs" Link="LogFileItem.cs" />
     <Compile Include="..\..\src\BeszelAgentManager.Helper\Updates\PinnedLocalPath.cs" Link="PinnedLocalPath.cs" />
     <Compile Include="..\..\src\BeszelAgentManager.Helper\Updates\ProtectedUpdateStore.cs" Link="ProtectedUpdateStore.cs" />
     <Compile Include="..\..\src\BeszelAgentManager.Helper\Updates\SafeFileTree.cs" Link="SafeFileTree.cs" />

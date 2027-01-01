@@ -22,7 +22,7 @@
                 <ColumnDefinition Width="180" />
             </Grid.ColumnDefinitions>
             <CheckBox x:Name="DebugLoggingCheckBox" Content="Enable Manager Debug Logging" Click="DebugLoggingCheckBox_Click" />
-            <Button x:Name="ExportSupportBundleButton" Grid.Column="1" Content="Export Support Bundle" Click="ExportSupportBundleButton_Click" />
+            <Button x:Name="ExportSupportBundleButton" Grid.Column="1" Content="Export diagnostics" Click="ExportSupportBundleButton_Click" />
         </Grid>
         </Border>
 
@@ -49,7 +49,7 @@
                     <ColumnDefinition Width="92" />
                     <ColumnDefinition Width="100" />
                 </Grid.ColumnDefinitions>
-                <TextBlock VerticalAlignment="Center" Text="File:" />
+                <TextBlock VerticalAlignment="Center" Text="View:" />
                 <ComboBox Grid.Column="1" x:Name="LogSelector" SelectionChanged="LogSelector_SelectionChanged" />
                 <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="Type:" />
                 <ComboBox Grid.Column="3" x:Name="TypeFilterComboBox" SelectionChanged="TypeFilterComboBox_SelectionChanged" SelectedIndex="0">

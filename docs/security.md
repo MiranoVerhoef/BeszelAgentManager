@@ -22,6 +22,18 @@
 
 The readable account name is used only for logging. Authorization always compares SIDs.
 
+Power profiles accept only a bounded collection-variable allowlist and a revision,
+not paths, commands or connection credentials. Their protected baseline is separate
+from pending normal configuration. Applied environments are validated again before
+NSSM writes; unknown power, external changes and shutdown do not trigger unsafe
+fallbacks. See [power profiles](power-profiles.md) for behavior and tests.
+
+SMART diagnostics use an argument-free broker action and a checksum-pinned tool
+under the protected installation. Only standard targets discovered by its own
+scan are read, with fixed read-only arguments, bounded execution/output, no shell
+or inherited credentials, and no forced RAID probes. See the
+[SMART diagnostic boundaries and validation](smart-monitoring.md).
+
 ## Filesystem controls
 
 `C:\ProgramData\BeszelAgentManager` contains user-editable configuration and UI logs. LocalSystem writes only below `C:\ProgramData\BeszelAgentManager.ServiceData`, which has protected ACLs granting the authorized account read and execute access but no write access. NSSM and the agent executable are protected below `C:\Program Files\Beszel-Agent`.

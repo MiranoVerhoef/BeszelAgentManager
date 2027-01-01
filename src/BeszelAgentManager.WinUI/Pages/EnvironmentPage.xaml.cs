@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BeszelAgentManager.Core;
 using BeszelAgentManager.WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,6 +15,7 @@ public sealed partial class EnvironmentPage : Page
         new("CA_CERT_FILE", "ca_cert_file", "Absolute local path to a PEM certificate file used to trust a private or self-signed Hub certificate."),
         new("DOCKER_HOST", "docker_host", "Points the agent at a specific Docker daemon endpoint."),
         new("DOCKER_IMAGE_CHECK", "docker_image_check", "Set to false to disable container image update checks and registry requests. Defaults to true."),
+        new("DOCKER_STOPPED_CONTAINERS", "docker_stopped_containers", "Beszel 0.22+. Include stopped, exited and paused Docker containers. Default: false."),
         new("DOCKER_TIMEOUT", "docker_timeout", "Docker API timeout in Go duration format, for example 5s or 2100ms."),
         new("EXCLUDE_CONTAINERS", "exclude_containers", "Comma-separated container names or patterns to hide from monitoring."),
         new("EXCLUDE_SMART", "exclude_smart", "Disk names or patterns to skip during S.M.A.R.T. collection."),
@@ -31,6 +33,10 @@ public sealed partial class EnvironmentPage : Page
         new("SENSORS", "sensors", "Selects which hardware sensors the agent reads."),
         new("SENSORS_TIMEOUT", "sensors_timeout", "Maximum time allowed for sensor collection, for example 5s."),
         new("PRIMARY_SENSOR", "primary_sensor", "Selects the primary temperature sensor shown in Beszel."),
+        new("PROXMOX_TOKEN", "proxmox_token", "Beszel Hub and agent 0.22+. API token USER@REALM!TOKENID=SECRET enables Proxmox guest monitoring. Default: unset. Use read-only PVEAuditor permissions; value is hidden."),
+        new("PROXMOX_URL", "proxmox_url", "Proxmox API address. Default: https://localhost:8006. For a remote node, use its HTTPS address and PROXMOX_INSECURE_TLS=false."),
+        new("PROXMOX_NODE", "proxmox_node", "Proxmox node name to monitor. Default: auto-detected. Set explicitly when connecting through a cluster/load balancer."),
+        new("PROXMOX_INSECURE_TLS", "proxmox_insecure_tls", "Default: true (upstream). true skips Proxmox certificate verification; false verifies it. Prefer false with a certificate trusted by Windows for a remote node."),
         new("SYS_SENSORS", "sys_sensors", "Path override for system sensor data."),
         new("SERVICE_PATTERNS", "service_patterns", "Service names or patterns to monitor."),
         new("SMART_DEVICES", "smart_devices", "Specific S.M.A.R.T. devices, optionally as device:type entries such as /dev/sda:sat."),
@@ -152,13 +158,7 @@ public sealed partial class EnvironmentPage : Page
             MaxLines = 2,
             TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
         });
-        var textBox = new TextBox
-        {
-            Text = value,
-            IsReadOnly = true,
-            MinHeight = 28,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+        ToolTipService.SetToolTip(labelPanel, definition?.Description);
         var editButton = new Button
         {
             Content = "Edit",
@@ -174,14 +174,41 @@ public sealed partial class EnvironmentPage : Page
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        editButton.Click += async (_, _) => await EditEnvironmentRowAsync(grid, textBox, editButton);
+        FrameworkElement valueEditor;
+        if (IsSensitiveEnvironmentName(name))
+        {
+            var password = new PasswordBox
+            {
+                Password = value, PasswordRevealMode = PasswordRevealMode.Hidden,
+                IsEnabled = false, MinHeight = 28, VerticalAlignment = VerticalAlignment.Center,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(password, name);
+            editButton.Click += async (_, _) =>
+            {
+                if (!password.IsEnabled)
+                {
+                    password.IsEnabled = true; editButton.Content = "Save"; password.Focus(FocusState.Programmatic);
+                }
+                else if (await SaveEnvironmentValueAsync((EnvRowState)grid.Tag, password.Password.Trim()))
+                {
+                    password.IsEnabled = false; editButton.Content = "Edit";
+                }
+            };
+            valueEditor = password;
+        }
+        else
+        {
+            var textBox = new TextBox { Text = value, IsReadOnly = true, MinHeight = 28, VerticalAlignment = VerticalAlignment.Center };
+            editButton.Click += async (_, _) => await EditEnvironmentRowAsync(grid, textBox, editButton);
+            valueEditor = textBox;
+        }
         removeButton.Click += async (_, _) => await RemoveEnvironmentRowAsync(grid);
 
-        Grid.SetColumn(textBox, 1);
+        Grid.SetColumn(valueEditor, 1);
         Grid.SetColumn(editButton, 2);
         Grid.SetColumn(removeButton, 3);
         grid.Children.Add(labelPanel);
-        grid.Children.Add(textBox);
+        grid.Children.Add(valueEditor);
         grid.Children.Add(editButton);
         grid.Children.Add(removeButton);
         return grid;
@@ -203,14 +230,26 @@ public sealed partial class EnvironmentPage : Page
             return;
         }
 
-        var before = GetEnvironmentValue(state);
-        if (!await App.MainWindow.EnsurePawnIoForEnvironmentAsync(new[] { $"{state.Name}={textBox.Text.Trim()}" })) return;
-        SetEnvironmentValue(state, textBox.Text.Trim());
+        if (!await SaveEnvironmentValueAsync(state, textBox.Text.Trim())) return;
         textBox.IsReadOnly = true;
         editButton.Content = "Edit";
+    }
+
+    private async Task<bool> SaveEnvironmentValueAsync(EnvRowState state, string value)
+    {
+        var validation = PrivilegedConfigurationValidator.ValidateOptionalValue(state.Name, value);
+        if (!validation.Success)
+        {
+            App.MainWindow.ShowActionStatus(InfoBarSeverity.Warning, "Check environment value", validation.Message);
+            return false;
+        }
+        var before = GetEnvironmentValue(state);
+        if (!await App.MainWindow.EnsurePawnIoForEnvironmentAsync(new[] { $"{state.Name}={value}" })) return false;
+        SetEnvironmentValue(state, value);
         await SaveAndReportAsync(IsSensitiveEnvironmentName(state.Name)
             ? $"Environment variable {state.Name} changed (value redacted)"
-            : $"Environment variable {state.Name}: {Format(before)} -> {Format(textBox.Text.Trim())}");
+            : $"Environment variable {state.Name}: {Format(before)} -> {Format(value)}");
+        return true;
     }
 
     private async Task RemoveEnvironmentRowAsync(Grid row)
@@ -264,7 +303,7 @@ public sealed partial class EnvironmentPage : Page
     }
 
     private static bool IsSensitiveEnvironmentName(string name) =>
-        string.Equals(name, "ALL_PROXY", StringComparison.OrdinalIgnoreCase);
+        AgentEnvironmentValue.IsSensitive(name);
 
     private Flyout BuildEnvironmentFlyout()
     {

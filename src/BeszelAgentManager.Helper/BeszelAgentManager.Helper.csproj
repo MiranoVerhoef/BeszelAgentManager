@@ -20,5 +20,12 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\BeszelAgentManager.Core\BeszelAgentManager.Core.csproj" />
+    <Content Include="..\..\build-assets\smartmontools-7.5\bin\smartctl.exe" Link="smartmontools\smartctl.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\build-assets\smartmontools-7.5\doc\COPYING.txt" Link="smartmontools\COPYING.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\build-assets\smartmontools-7.5\doc\AUTHORS.txt" Link="smartmontools\AUTHORS.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\build-assets\smartmontools-7.5\smartmontools-7.5.tar.gz" Link="smartmontools\smartmontools-7.5.tar.gz" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="RequireSmartDiagnosticTool" BeforeTargets="Build">
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\build-assets\smartmontools-7.5\bin\smartctl.exe')" Text="Run tools/Prepare-SmartDiagnostics.ps1 before building the helper." />
+  </Target>
 </Project>

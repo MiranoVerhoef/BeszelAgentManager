@@ -58,7 +58,37 @@ internal sealed class BackgroundBrokerClient
 
     public Task<int> RotateAgentLogsAsync() => SendAsync("agent.logs.rotate");
 
+    public async Task<PowerProfileStatus> GetPowerProfileStatusAsync()
+    {
+        var response = await SendResponseAsync("power.status");
+        if (!response.Success) throw new InvalidOperationException(response.Message);
+        return JsonSerializer.Deserialize(response.Message, AppJsonContext.Default.PowerProfileStatus)
+            ?? throw new InvalidOperationException("Invalid power-profile response.");
+    }
+
+    public async Task<PowerProfileStatus> ConfigurePowerProfilesAsync(PowerProfileSettings settings, int revision)
+    {
+        var response = await SendResponseAsync("power.configure", new()
+        {
+            ["settings"] = JsonSerializer.Serialize(settings, AppJsonContext.Default.PowerProfileSettings),
+            ["revision"] = revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        });
+        if (!response.Success) throw new InvalidOperationException(response.Message);
+        return JsonSerializer.Deserialize(response.Message, AppJsonContext.Default.PowerProfileStatus)
+            ?? throw new InvalidOperationException("Invalid power-profile response.");
+    }
+
+    public async Task<SmartDiagnosticReport> DiagnoseSmartAsync(CancellationToken cancellationToken = default)
+    {
+        var response = await SendResponseAsync("smart.diagnose", cancellationToken: cancellationToken);
+        if (!response.Success) throw new InvalidOperationException(response.Message);
+        return JsonSerializer.Deserialize(response.Message, AppJsonContext.Default.SmartDiagnosticReport)
+            ?? throw new InvalidOperationException("Invalid SMART diagnostic response.");
+    }
+
     public Task<int> ResetAgentFingerprintAsync() => SendAsync("agent.fingerprint.reset");
+
+    public Task<int> RemoveOriginalAgentServiceAsync() => SendAsync("migration.removeOriginalService");
 
     public Task<int> ImportAgentFingerprintAsync(string fingerprint) =>
         SendAsync("agent.fingerprint.import", new Dictionary<string, string> { ["fingerprint"] = fingerprint });
@@ -116,6 +146,10 @@ internal sealed class BackgroundBrokerClient
     private async Task<int> SendAsync(string action, Dictionary<string, string>? arguments = null)
     {
         var response = await SendResponseAsync(action, arguments);
+        if (!response.Success && response.ErrorCode == 57)
+            throw new AgentConfigurationException(response.Message == "The privileged action failed."
+                ? "Check the background-service log or export diagnostics from Logging for the rejected field."
+                : response.Message);
         return response.Success ? 0 : response.ErrorCode == 0 ? 1 : response.ErrorCode;
     }
 
@@ -194,7 +228,7 @@ internal sealed class BackgroundBrokerClient
     }
 
     private static bool IsStatusRequest(string action) =>
-        action is "agent.status" or "agent.version";
+        action is "agent.status" or "agent.version" or "power.status";
 
     private static bool IsAgentVersion(string value)
     {

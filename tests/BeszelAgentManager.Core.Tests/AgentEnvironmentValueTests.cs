@@ -8,6 +8,15 @@ namespace BeszelAgentManager.Core.Tests;
 public sealed class AgentEnvironmentValueTests
 {
     [Theory]
+    [InlineData("SMART_DEVICES", "", true)]
+    [InlineData("smart_devices", "", true)]
+    [InlineData("SMART_DEVICES", "/dev/sda", true)]
+    [InlineData("SMART_INTERVAL", "", false)]
+    [InlineData("LHM", "", false)]
+    public void ExplicitSmartDisableIsPreserved(string name, string value, bool expected) =>
+        Assert.Equal(expected, AgentEnvironmentValue.ShouldInclude(name, value));
+
+    [Theory]
     [InlineData("true", "true")]
     [InlineData("false", "false")]
     [InlineData("0", "0")]
@@ -39,6 +48,11 @@ public sealed class AgentEnvironmentValueTests
     [InlineData("DOCKER_IMAGE_CHECK", "true", "false")]
     [InlineData("SKIP_SYSTEMD_LOGS", "\"true\"", "\"false\"")]
     [InlineData("PACKAGE_UPDATES_INTERVAL", "\"1h\"", "\"0\"")]
+    [InlineData("DOCKER_STOPPED_CONTAINERS", "true", "false")]
+    [InlineData("PROXMOX_INSECURE_TLS", "true", "false")]
+    [InlineData("PROXMOX_NODE", "\"pve1\"", "\"pve2\"")]
+    [InlineData("PROXMOX_URL", "\"https://pve1:8006\"", "\"https://pve2:8006\"")]
+    [InlineData("PROXMOX_TOKEN", "\"user@pve!monitor=secret1\"", "\"user@pve!monitor=secret2\"")]
     public void NewValuesChangeApplyFingerprint(string name, string before, string after)
     {
         var config = new AgentConfig();

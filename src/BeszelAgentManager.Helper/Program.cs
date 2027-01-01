@@ -13,6 +13,7 @@ using System.ServiceProcess;
 using System.Text.Json;
 using System.Text;
 using BeszelAgentManager.Core;
+using BeszelAgentManager.Helper;
 using BeszelAgentManager.Helper.Updates;
 using Microsoft.Win32;
 
@@ -434,11 +435,13 @@ static async Task RunBackgroundLoopAsync(CancellationToken cancellationToken)
         Path.Combine(ServiceDataPath(), "dns-fallback-state.json"));
     var state = failoverStore.Load();
     var runtimeState = LoadBackgroundRuntimeState();
+    BrokerRuntime.PowerProfiles = new PowerProfileHost(ServiceDataPath(), BrokerRuntime.MutationGate, ApplyPowerEnvironmentAsync, WriteBackgroundLog);
     WriteBackgroundLog("INFO", "Background service started");
     try
     {
         await Task.WhenAll(
             RunBackgroundMonitoringLoopAsync(state, failoverStore, runtimeState, cancellationToken),
+            BrokerRuntime.PowerProfiles.RunAsync(cancellationToken),
             RunBrokerServerAsync(cancellationToken));
     }
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -856,6 +859,25 @@ static async Task HandleBrokerConnectionAsync(
                 return;
             }
 
+            if (request.Action == "smart.diagnose")
+            {
+                if (!SmartDiagnostics.AcceptsRequest(request))
+                {
+                    await WriteBrokerResponseAsync(pipe, BrokerResponse.Failed(request.RequestId, 2, "SMART diagnostics do not accept arguments."));
+                    return;
+                }
+                var report = await BeszelAgentManager.Helper.SmartDiagnosticService.DiagnoseAsync(cancellationToken);
+                await WriteBrokerResponseAsync(pipe, BrokerResponse.Completed(request.RequestId, JsonSerializer.Serialize(report)));
+                return;
+            }
+
+            if (request.Action == "power.status" && request.Arguments is not { Count: > 0 })
+            {
+                await WriteBrokerResponseAsync(pipe, BrokerResponse.Completed(request.RequestId, BrokerRuntime.PowerProfiles?.StatusJson
+                    ?? throw new InvalidOperationException("Power profiles are unavailable.")));
+                return;
+            }
+
             await BrokerRuntime.MutationGate.WaitAsync(cancellationToken);
             try
             {
@@ -888,6 +910,28 @@ static async Task HandleBrokerConnectionAsync(
                     await WriteBrokerResponseAsync(pipe, updateResponse);
                     return;
                 }
+                if (request.Action == "power.configure")
+                {
+                    if (request.Arguments is not { Count: 2 } || !request.Arguments.TryGetValue("settings", out var settingsJson)
+                        || !request.Arguments.TryGetValue("revision", out var revisionText) || !int.TryParse(revisionText, out var revision) || revision < 0)
+                    {
+                        await WriteBrokerResponseAsync(pipe, BrokerResponse.Failed(request.RequestId, 2, "Invalid power-profile request."));
+                        return;
+                    }
+                    try
+                    {
+                        var parsed = BeszelAgentManager.Core.Updates.TufJson.Parse(Encoding.UTF8.GetBytes(settingsJson));
+                        var settings = JsonSerializer.Deserialize<PowerProfileSettings>(parsed.GetRawText())
+                            ?? throw new InvalidDataException("Invalid power-profile settings.");
+                        (BrokerRuntime.PowerProfiles ?? throw new InvalidOperationException("Power profiles are unavailable.")).Configure(settings, revision);
+                        await WriteBrokerResponseAsync(pipe, BrokerResponse.Completed(request.RequestId, BrokerRuntime.PowerProfiles.StatusJson));
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or JsonException)
+                    {
+                        await WriteBrokerResponseAsync(pipe, BrokerResponse.Failed(request.RequestId, 57, ex.Message));
+                    }
+                    return;
+                }
                 if (request.Action == "agent.fingerprint.view")
                 {
                     if (request.Arguments is { Count: > 0 })
@@ -917,6 +961,11 @@ static async Task HandleBrokerConnectionAsync(
             {
                 BrokerRuntime.MutationGate.Release();
             }
+        }
+        catch (AgentConfigurationException ex)
+        {
+            WriteBackgroundLog("WARN", ex.Message);
+            if (pipe.IsConnected) await WriteBrokerResponseAsync(pipe, BrokerResponse.Failed(request?.RequestId ?? string.Empty, 57, ex.Message));
         }
         catch (Exception ex)
         {
@@ -963,7 +1012,17 @@ static async Task<string?> ReadBoundedLineAsync(
 
 static async Task<int> ExecuteBrokerActionAsync(BrokerRequest request)
 {
+    ConfigurationRequestContext.ReportValidationErrors.Value = true;
+    if (request.Action is "agent.install" or "agent.update" or "agent.installVersion" or "config.apply" or "schedules.apply")
+    {
+        using var preflight = await LoadConfigurationAsync();
+        if (preflight is null) return 3;
+        if (request.Action is "agent.install" or "agent.update" or "agent.installVersion"
+            && string.IsNullOrWhiteSpace(ReadConfigString(preflight.RootElement, "key")))
+            throw new AgentConfigurationException("Enter the Public Key under Connection before installing or updating the agent.");
+    }
     var arguments = request.Arguments ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    if (LegacyAgentMigration.AcceptsRemoval(request)) return await RemoveOriginalAgentServiceAsync();
     return request.Action switch
     {
         "service.start" => await StartServiceAsync(serviceName),
@@ -983,6 +1042,41 @@ static async Task<int> ExecuteBrokerActionAsync(BrokerRequest request)
         "manager.installVersion" => 58,
         _ => 2,
     };
+}
+
+static LegacyAgentSnapshot ReadOriginalAgentService()
+{
+    using var service = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + LegacyAgentMigration.ServiceName);
+    using var parameters = service?.OpenSubKey("Parameters");
+    var environment = parameters?.GetValue("AppEnvironment");
+    var extra = parameters?.GetValue("AppEnvironmentExtra");
+    return new(service is not null, parameters?.GetValue("Application", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? "",
+        service?.GetValue("ObjectName") as string ?? "",
+        [.. environment as string[] ?? [], .. extra as string[] ?? []], false,
+        parameters?.GetValue("AppParameters") as string ?? "",
+        environment is not null and not string[] || extra is not null and not string[]);
+}
+
+static async Task<int> RemoveOriginalAgentServiceAsync()
+{
+    // Fixed service only: never launch the discovered NSSM, application, WinGet or uninstall command.
+    var snapshot = ReadOriginalAgentService();
+    if (!snapshot.ServiceExists) return 0;
+    var migration = LegacyAgentMigration.Inspect(snapshot);
+    if (!migration.Supported) throw new AgentConfigurationException(migration.Message);
+    var stopped = await StopServiceAsync(LegacyAgentMigration.ServiceName);
+    if (stopped != 0) return stopped;
+    // Recheck identity settings after stopping, before deleting the registration.
+    if (!LegacyAgentMigration.Inspect(ReadOriginalAgentService()).Supported)
+        throw new AgentConfigurationException("The original service changed during migration. Review Windows Services before continuing.");
+    var deleted = await RunProcessAsync("sc.exe", ["delete", LegacyAgentMigration.ServiceName]);
+    if (deleted.ExitCode != 0) return deleted.ExitCode;
+    for (var attempt = 0; attempt < 30; attempt++)
+    {
+        if (!await ServiceExistsAsync(LegacyAgentMigration.ServiceName)) return 0;
+        await Task.Delay(500);
+    }
+    throw new AgentConfigurationException("Close Windows Services and try again; the old service is still marked for deletion.");
 }
 
 static async Task WriteBrokerResponseAsync(NamedPipeServerStream pipe, BrokerResponse response)
@@ -1441,16 +1535,31 @@ static async Task<JsonDocument?> LoadConfigurationAsync()
     {
         var read = await stream.ReadAsync(chunk);
         if (read == 0) break;
-        if (buffer.Length + read > 256 * 1024) throw new IOException("Configuration exceeds 256 KiB.");
+        if (buffer.Length + read > 256 * 1024)
+        {
+            const string message = "config.json exceeds 256 KiB. Export diagnostics from Logging.";
+            WriteBackgroundLog("WARN", message);
+            if (ConfigurationRequestContext.ReportValidationErrors.Value) throw new AgentConfigurationException(message);
+            return null;
+        }
         buffer.Write(chunk, 0, read);
     }
-    var parsed = BeszelAgentManager.Core.Updates.TufJson.Parse(buffer.ToArray());
+    JsonElement parsed;
+    try { parsed = BeszelAgentManager.Core.Updates.TufJson.Parse(buffer.ToArray()); }
+    catch (BeszelAgentManager.Core.Updates.UpdateMetadataException)
+    {
+        const string message = "config.json is not valid, unambiguous JSON. Export diagnostics from Logging; do not post the original config or credentials.";
+        WriteBackgroundLog("WARN", message);
+        if (ConfigurationRequestContext.ReportValidationErrors.Value) throw new AgentConfigurationException(message);
+        return null;
+    }
     var document = JsonDocument.Parse(parsed.GetRawText());
     var validation = PrivilegedConfigurationValidator.Validate(document.RootElement);
     if (!validation.Success)
     {
         WriteBackgroundLog("WARN", $"Configuration rejected: {validation.Message}");
         document.Dispose();
+        if (ConfigurationRequestContext.ReportValidationErrors.Value) throw new AgentConfigurationException(validation.Message);
         return null;
     }
     return document;
@@ -2251,6 +2360,98 @@ static async Task<int> ApplyConfigurationAndReloadAsync()
     return result;
 }
 
+static async Task<bool> ApplyPowerEnvironmentAsync(string[] desired, bool restart, CancellationToken cancellationToken)
+{
+    PowerProfilePolicy.ValidateAppliedEnvironment(desired);
+    var nssm = FindNssmPath() ?? throw new IOException("NSSM was not found.");
+    var original = ReadPowerEnvironment();
+    try
+    {
+        RequirePowerOperationAllowed(cancellationToken);
+        if (!await WritePowerEnvironmentAsync(nssm, desired, cancellationToken)
+            || !ParameterMatches("AppEnvironmentExtra", ReadPowerEnvironment(), desired))
+            throw new IOException("Power-profile environment verification failed.");
+        if (restart)
+        {
+            RequirePowerOperationAllowed(cancellationToken);
+            using var controller = new ServiceController(serviceName);
+            // A stop outside the manager must not become an automatic start.
+            if (controller.Status == ServiceControllerStatus.Running)
+            {
+                await RestartPowerAgentAsync(cancellationToken);
+            }
+        }
+        return true;
+    }
+    catch
+    {
+        // Never launch recovery commands after shutdown/suspend begins. The saved
+        // baseline remains protected; a mismatch pauses automation on next startup.
+        if (!BrokerRuntime.Stopping && !BrokerRuntime.PowerSuspended && !NativePowerSource.IsShuttingDown() && !cancellationToken.IsCancellationRequested)
+        {
+            await WritePowerEnvironmentAsync(nssm, original, cancellationToken);
+            if (restart)
+            {
+                using var controller = new ServiceController(serviceName);
+                if (controller.Status == ServiceControllerStatus.Running) await RestartPowerAgentAsync(cancellationToken);
+            }
+        }
+        throw;
+    }
+}
+
+static void RequirePowerOperationAllowed(CancellationToken cancellationToken)
+{
+    cancellationToken.ThrowIfCancellationRequested();
+    if (BrokerRuntime.Stopping || BrokerRuntime.PowerSuspended || NativePowerSource.IsShuttingDown())
+        throw new OperationCanceledException("Power-profile work is paused for shutdown or suspend.", cancellationToken);
+}
+
+static string[] ReadPowerEnvironment()
+{
+    using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+    using var parameters = root.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Beszel Agent\Parameters")
+        ?? throw new IOException("Managed agent environment is unavailable.");
+    return PowerProfilePolicy.NormalizeAppliedEnvironment(parameters.GetValue("AppEnvironmentExtra") as string[] ?? []);
+}
+
+static async Task<bool> WritePowerEnvironmentAsync(string nssm, string[] environment, CancellationToken cancellationToken)
+{
+    RequirePowerOperationAllowed(cancellationToken);
+    var arguments = environment.Length > 0 ? new[] { "set", serviceName, "AppEnvironmentExtra" }.Concat(environment).ToArray()
+        : new[] { "reset", serviceName, "AppEnvironmentExtra" };
+    // Exactly one bounded NSSM invocation; no retry loop can spawn children during shutdown.
+    return (await RunProcessWithTimeoutAsync(nssm, arguments, TimeSpan.FromSeconds(10))).ExitCode == 0;
+}
+
+static async Task RestartPowerAgentAsync(CancellationToken cancellationToken)
+{
+    RequirePowerOperationAllowed(cancellationToken);
+    using var controller = new ServiceController(serviceName);
+    controller.Stop();
+    await WaitForPowerAgentStateAsync(controller, ServiceControllerStatus.Stopped, cancellationToken);
+    RequirePowerOperationAllowed(cancellationToken);
+    controller.Start();
+    await WaitForPowerAgentStateAsync(controller, ServiceControllerStatus.Running, cancellationToken);
+    await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
+    RequirePowerOperationAllowed(cancellationToken);
+    controller.Refresh();
+    if (controller.Status != ServiceControllerStatus.Running) throw new IOException("Agent did not remain running after switching power profiles.");
+}
+
+static async Task WaitForPowerAgentStateAsync(ServiceController controller, ServiceControllerStatus expected, CancellationToken cancellationToken)
+{
+    var elapsed = Stopwatch.StartNew();
+    while (elapsed.Elapsed < TimeSpan.FromSeconds(20))
+    {
+        RequirePowerOperationAllowed(cancellationToken);
+        controller.Refresh();
+        if (controller.Status == expected) return;
+        await Task.Delay(250, cancellationToken);
+    }
+    throw new IOException("Agent state change timed out during power-profile switching.");
+}
+
 static async Task DeleteLegacyScheduledTasksAsync()
 {
     await DeleteScheduledTaskAsync(updateTaskName);
@@ -2611,7 +2812,8 @@ static async Task<int> ConfigureServiceAsync(
     var logPath = AgentLogPath();
     Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
 
-    var environment = BuildAgentEnvironment(config);
+    var normalEnvironment = BuildAgentEnvironment(config);
+    var environment = BrokerRuntime.PowerProfiles?.ComposeNormalApply(normalEnvironment) ?? normalEnvironment;
     if (!string.IsNullOrWhiteSpace(hubUrlOverride))
     {
         environment =
@@ -2641,6 +2843,7 @@ static async Task<int> ConfigureServiceAsync(
 
         if (!restart)
         {
+            BrokerRuntime.PowerProfiles?.RecordNormalApply(normalEnvironment, environment);
             return 0;
         }
 
@@ -2655,6 +2858,7 @@ static async Task<int> ConfigureServiceAsync(
             throw new InvalidOperationException("Service did not remain running after configuration.");
         }
 
+        BrokerRuntime.PowerProfiles?.RecordNormalApply(normalEnvironment, environment);
         return 0;
     }
     catch (Exception ex)
@@ -2927,117 +3131,7 @@ static async Task<bool> RequireServiceStaysRunningAsync(string serviceName, Time
 }
 
 static string[] BuildAgentEnvironment(JsonElement config)
-{
-    var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-    AddValue("KEY", "key");
-    AddValue("TOKEN", "token");
-    AddValue("HUB_URL", "hub_url");
-    AddValue("LISTEN", "listen");
-
-    var mapping = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-    {
-        ["ALL_PROXY"] = "all_proxy",
-        ["CA_CERT_FILE"] = "ca_cert_file",
-        ["DOCKER_HOST"] = "docker_host",
-        ["DOCKER_IMAGE_CHECK"] = "docker_image_check",
-        ["DOCKER_TIMEOUT"] = "docker_timeout",
-        ["EXCLUDE_CONTAINERS"] = "exclude_containers",
-        ["EXCLUDE_SMART"] = "exclude_smart",
-        ["EXTRA_FILESYSTEMS"] = "extra_filesystems",
-        ["FILESYSTEM"] = "filesystem",
-        ["EXIT_ON_DNS_ERROR"] = "exit_on_dns_error",
-        ["INTEL_GPU_DEVICE"] = "intel_gpu_device",
-        ["NVML"] = "nvml",
-        ["PACKAGE_UPDATES_INTERVAL"] = "package_updates_interval",
-        ["LHM"] = "lhm",
-        ["LOG_LEVEL"] = "log_level",
-        ["MEM_CALC"] = "mem_calc",
-        ["NETWORK"] = "network",
-        ["NICS"] = "nics",
-        ["SENSORS"] = "sensors",
-        ["SENSORS_TIMEOUT"] = "sensors_timeout",
-        ["PRIMARY_SENSOR"] = "primary_sensor",
-        ["SYS_SENSORS"] = "sys_sensors",
-        ["SERVICE_PATTERNS"] = "service_patterns",
-        ["SMART_DEVICES"] = "smart_devices",
-        ["SMART_DEVICES_SEPARATOR"] = "smart_devices_separator",
-        ["SMART_INTERVAL"] = "smart_interval",
-        ["SYSTEM_NAME"] = "system_name",
-        ["ZFS_INTERVAL"] = "zfs_interval",
-        ["SKIP_GPU"] = "skip_gpu",
-        ["GPU_COLLECTOR"] = "gpu_collector",
-        ["DISABLE_SSH"] = "disable_ssh",
-        ["DISK_USAGE_CACHE"] = "disk_usage_cache",
-        ["SKIP_SYSTEMD"] = "skip_systemd",
-        ["SKIP_SYSTEMD_LOGS"] = "skip_systemd_logs",
-        ["SKIP_WIFI"] = "skip_wifi",
-    };
-
-    if (config.TryGetProperty("env_active_names", out var activeNames)
-        && activeNames.ValueKind == JsonValueKind.Array)
-    {
-        foreach (var item in activeNames.EnumerateArray())
-        {
-            var environmentName = item.GetString()?.Trim();
-            if (string.IsNullOrWhiteSpace(environmentName)
-                || !mapping.TryGetValue(environmentName, out var configName))
-            {
-                continue;
-            }
-
-            AddValue(environmentName, configName);
-        }
-    }
-
-    if (config.TryGetProperty("env_custom", out var custom)
-        && custom.ValueKind == JsonValueKind.Array)
-    {
-        foreach (var item in custom.EnumerateArray())
-        {
-            if (!item.TryGetProperty("name", out var nameProperty)
-                || !item.TryGetProperty("value", out var valueProperty))
-            {
-                continue;
-            }
-
-            var name = nameProperty.GetString()?.Trim();
-            if (!AgentEnvironmentValue.TryFormat(valueProperty, out var formattedValue))
-            {
-                continue;
-            }
-            var value = formattedValue.Trim();
-            if (!string.IsNullOrWhiteSpace(name)
-                && !string.IsNullOrWhiteSpace(value)
-                && Regex.IsMatch(name, @"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)
-                && value.IndexOfAny(['\0', '\r', '\n']) < 0
-                && !PrivilegedConfigurationValidator.IsDeniedCustomVariable(name)
-                && !values.ContainsKey(name))
-            {
-                values[name] = value;
-            }
-        }
-    }
-
-    return values.Select(pair => $"{pair.Key}={pair.Value}").ToArray();
-
-    void AddValue(string environmentName, string configName)
-    {
-        if (!config.TryGetProperty(configName, out var property))
-        {
-            return;
-        }
-
-        if (!AgentEnvironmentValue.TryFormat(property, out var formattedValue))
-        {
-            return;
-        }
-        var value = formattedValue.Trim();
-        if (!string.IsNullOrWhiteSpace(value))
-        {
-            values[environmentName] = value;
-        }
-    }
-}
+    => AgentEnvironmentBuilder.Build(config);
 
 static async Task<(bool Exists, string State, int Pid)> QueryServiceAsync(string name)
 {
@@ -3210,9 +3304,12 @@ static async Task<bool> ServiceExistsAsync(string name)
 
 static async Task<int> InstallAgentBinaryAsync(string version, string downloadUrl, string checksumUrl)
 {
+    if (!await ServiceExistsAsync(serviceName) && ReadOriginalAgentService().ServiceExists)
+        throw new AgentConfigurationException("An original beszel-agent service exists. Use Install agent for guided migration before installing a second service.");
     // Check before replacing the binary or stopping an existing service. This
     // path is shared by automatic updates and selected-version installations.
     using var prerequisiteConfig = await LoadConfigurationAsync();
+    if (prerequisiteConfig is null) return File.Exists(Path.Combine(ProgramDataPath(), "BeszelAgentManager", "config.json")) ? 57 : 3;
     if (prerequisiteConfig is not null
         && PawnIoPrerequisite.IsRequired(BuildAgentEnvironment(prerequisiteConfig.RootElement))
         && !PawnIoPrerequisite.IsInstalled())
@@ -3458,7 +3555,7 @@ static AgentRelease? ParseAgentRelease(JsonElement release)
 static HttpClient CreateGitHubClient()
 {
     var http = new HttpClient();
-    http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("BeszelAgentManager", "4.21.4"));
+    http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("BeszelAgentManager", "4.21.5"));
     return http;
 }
 
@@ -3902,6 +3999,9 @@ internal static class ServiceDataRuntime
 
 internal static class BrokerRuntime
 {
+    public static PowerProfileHost? PowerProfiles { get; set; }
+    public static volatile bool PowerSuspended;
+    public static volatile bool Stopping;
     private static readonly object NetworkChangeSync = new();
     private static int _networkChanged;
     private static Timer? _networkChangeDebounceTimer;
@@ -3932,6 +4032,13 @@ internal static class BrokerRuntime
     }
 
     public static bool ConsumeNetworkChange() => Interlocked.Exchange(ref _networkChanged, 0) == 1;
+}
+
+internal static class ConfigurationRequestContext
+{
+    // Set in the broker's async execution context, never a global last-error file.
+    // Background monitoring retains skip/log behavior for rejected configuration.
+    public static AsyncLocal<bool> ReportValidationErrors { get; } = new();
 }
 
 internal sealed class BackgroundRuntimeState
@@ -3968,11 +4075,14 @@ internal sealed class BackgroundWindowsService : ServiceBase
         ServiceName = "BeszelAgentManager Background";
         CanStop = true;
         CanShutdown = true;
+        CanHandlePowerEvent = true;
         AutoLog = true;
     }
 
     protected override void OnStart(string[] args)
     {
+        BrokerRuntime.Stopping = false;
+        BrokerRuntime.PowerSuspended = false;
         _cancellation = new CancellationTokenSource();
         _worker = _run(_cancellation.Token);
         _ = _worker.ContinueWith(
@@ -3987,6 +4097,18 @@ internal sealed class BackgroundWindowsService : ServiceBase
         StopWorker();
     }
 
+    protected override bool OnPowerEvent(PowerBroadcastStatus powerStatus)
+    {
+        if (powerStatus == PowerBroadcastStatus.Suspend) BrokerRuntime.PowerSuspended = true;
+        else if (powerStatus is PowerBroadcastStatus.ResumeAutomatic or PowerBroadcastStatus.ResumeSuspend or PowerBroadcastStatus.ResumeCritical)
+        {
+            BrokerRuntime.PowerSuspended = false;
+            BrokerRuntime.PowerProfiles?.SignalResume();
+        }
+        BrokerRuntime.PowerProfiles?.Signal();
+        return true;
+    }
+
     protected override void OnShutdown()
     {
         StopWorker();
@@ -3995,6 +4117,7 @@ internal sealed class BackgroundWindowsService : ServiceBase
 
     private void StopWorker()
     {
+        BrokerRuntime.Stopping = true;
         _cancellation?.Cancel();
         try
         {

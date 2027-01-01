@@ -13,6 +13,9 @@ namespace BeszelAgentManager.WinUI.Services;
 [JsonSerializable(typeof(BrokerRequest))]
 [JsonSerializable(typeof(BrokerResponse))]
 [JsonSerializable(typeof(BrokerAgentStatus))]
+[JsonSerializable(typeof(SmartDiagnosticReport))]
+[JsonSerializable(typeof(PowerProfileSettings))]
+[JsonSerializable(typeof(PowerProfileStatus))]
 [JsonSerializable(typeof(ManagerUpdateStage))]
 [JsonSerializable(typeof(string))]
 internal partial class AppJsonContext : JsonSerializerContext;
