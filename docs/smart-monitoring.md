@@ -47,11 +47,13 @@ These are not physical-controller compatibility tests.
 
 1. Install the candidate on Windows and open Features. Temperature, SMART and
    disabled Disk monitoring cards should keep the same compact layout.
-2. With no SMART variables, confirm **Discovery: Automatic**. Open setup and close
+2. With no SMART variables, confirm **Automatic**. Open Configure and close
    it; configuration and service state must not change.
 3. Choose **Check drives**. Confirm bounded completion, no UAC, and meaningful
    Passed / Recorded errors / Health warning / Sleeping / Unavailable / Unverified
-   results. No devices is valid on a VM. Do not equate virtual disks with physical
+   results. Passed rows start collapsed; warnings, virtual/sleeping/unknown and
+   unavailable rows start expanded. Use **?** for scan limitations and caching.
+   No devices is valid on a VM. Do not equate virtual disks with physical
    drive health. Retry within a minute and confirm the cached result.
 4. On a physical SATA/NVMe machine, compare the overall assessment with an official
    read-only smartctl result and check that Beszel Hub receives its own SMART data.

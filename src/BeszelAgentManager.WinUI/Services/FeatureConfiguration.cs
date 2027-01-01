@@ -28,9 +28,15 @@ internal static partial class FeatureConfiguration
 
     private static bool IsSmartDevices(string? name) => string.Equals(name?.Trim(), "SMART_DEVICES", StringComparison.OrdinalIgnoreCase);
 
-    public static bool IsLhmEnabled(AgentConfig config) =>
-        (config.EnvActiveNames.Any(IsLhm) && config.GetEnvironmentValue("lhm").Trim() == "true")
-        || config.EnvCustom.Any(entry => IsLhm(entry.Name) && entry.Value?.Trim() == "true");
+    public static bool IsLhmEnabled(AgentConfig config)
+    {
+        // Match service precedence; an active false must not be hidden by a
+        // duplicate custom true when displaying the compact configuration state.
+        if (config.EnvActiveNames.Any(IsLhm) && config.ExtraFields.TryGetValue("lhm", out var raw)
+            && BeszelAgentManager.Core.AgentEnvironmentValue.TryFormat(raw, out var value)
+            && !string.IsNullOrWhiteSpace(value)) return value.Trim() == "true";
+        return config.EnvCustom.FirstOrDefault(entry => IsLhm(entry.Name) && !string.IsNullOrWhiteSpace(entry.Value))?.Value.Trim() == "true";
+    }
 
     public static void EnableLhm(AgentConfig config)
     {

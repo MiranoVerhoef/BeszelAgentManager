@@ -112,4 +112,28 @@ public class FeatureConfigurationTests
         config.EnvCustom[0].Value = "false";
         Assert.False(FeatureConfiguration.IsLhmEnabled(config));
     }
+
+    [Theory]
+    [InlineData("false", "true", false)]
+    [InlineData("true", "false", true)]
+    [InlineData("null", "true", true)]
+    public void LhmReadoutUsesTheSamePrecedenceAsTheService(string active, string custom, bool expected)
+    {
+        var config = new AgentConfig();
+        config.EnvActiveNames.Add("LHM");
+        using var document = JsonDocument.Parse(active);
+        config.ExtraFields["lhm"] = document.RootElement.Clone();
+        config.EnvCustom.Add(new() { Name = "LHM", Value = custom });
+        Assert.Equal(expected, FeatureConfiguration.IsLhmEnabled(config));
+    }
+
+    [Fact]
+    public void FirstNonemptyCustomLhmEntryWinsWithoutChangingSettings()
+    {
+        var config = new AgentConfig();
+        config.EnvCustom.AddRange([new() { Name = "LHM", Value = "" }, new() { Name = "LHM", Value = "false" }, new() { Name = "LHM", Value = "true" }]);
+        var fingerprint = config.ApplyFingerprint();
+        Assert.False(FeatureConfiguration.IsLhmEnabled(config));
+        Assert.Equal(fingerprint, config.ApplyFingerprint());
+    }
 }

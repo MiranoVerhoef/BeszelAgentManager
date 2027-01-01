@@ -1639,7 +1639,7 @@ public sealed partial class MainWindow : Window
                 Title = "PawnIO required for LHM",
                 Content = new TextBlock
                 {
-                    Text = "LibreHardwareMonitor requires PawnIO 2.0 or newer.\n\nInstall the official signed edition. Restart Windows if requested, then check again.\n\nOther monitoring features do not require this driver.",
+                    Text = "LHM needs the official signed PawnIO 2.0+ driver. Restart Windows if requested, then check again.",
                     TextWrapping = TextWrapping.Wrap,
                 },
                 PrimaryButtonText = "Get PawnIO",
