@@ -8,6 +8,16 @@ namespace BeszelAgentManager.Core.Tests;
 public class ProxmoxFeatureConfigurationTests
 {
     [Theory]
+    [InlineData("https://pve.example.test", "false", "Certificate checks: On")]
+    [InlineData("pve.example.test:8006", "false", "Certificate checks: On")]
+    [InlineData("https://pve.example.test", "true", "Certificate checks: Off")]
+    [InlineData("https://pve.example.test", "", "Certificate checks: Off (agent default)")]
+    [InlineData("https://pve.example.test", null, "Certificate checks: Off (agent default)")]
+    [InlineData("http://pve.example.test", "false", "Certificate checks: Off (HTTP)")]
+    public void CollapsedAdvancedSettingsStillExposeCertificateCheckConfiguration(string url, string? tls, string expected) =>
+        Assert.Equal(expected, FeatureConfiguration.ProxmoxCertificateCheckSummary(url, tls));
+
+    [Theory]
     [InlineData("user@pve!monitor=secret", "https://pve.example.test", "false", false)]
     [InlineData("user@pve!monitor=secret", "pve.example.test:8006", "false", false)]
     [InlineData("user@pve!monitor=secret", "https://pve.example.test", "true", true)]

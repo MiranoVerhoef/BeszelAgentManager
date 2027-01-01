@@ -1,6 +1,9 @@
 # Proxmox setup (4.22.0 beta)
 
-Open **Features → Proxmox monitoring → Set up Proxmox**. The guide edits the same
+Open **Features → Proxmox monitoring → Configure**. URL and masked token are
+shown first; node/TLS controls are under collapsed **Advanced**. **Tutorial** opens
+the upstream setup guide. Certificate-check status and any required TLS-risk consent
+remain visible outside Advanced. The guide edits the same
 four environment variables available in Environment Tables; it has no second
 configuration store. It does not install an agent on Proxmox or create Hub hosts.
 Guests are shown under this existing agent's system and in the Proxmox Guests
@@ -26,9 +29,10 @@ visible as such. Skipping verification or using HTTP requires explicit risk
 consent. Verified HTTPS needs a certificate trusted by Windows; `CA_CERT_FILE`
 affects the Hub connection only. No certificates are automatically trusted.
 
-**Save setup** does not apply or restart anything. **Save and apply** is offered
+**Save** does not apply or restart anything. **Save and apply** is offered
 only for an installed agent 0.22+; it restarts the agent and applies all saved
-pending settings. The Hub must also be 0.22+. No API connectivity or successful
+pending settings (with a short confirmation when other changes are already pending).
+The Hub must also be 0.22+. No API connectivity or successful
 guest collection is claimed by saving/applying. Clearing the token removes only
 the four Proxmox settings; apply afterward to stop their use by a running agent.
 These credential/endpoint settings are not eligible for power-profile overrides.

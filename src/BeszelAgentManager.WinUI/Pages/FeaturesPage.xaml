@@ -23,12 +23,10 @@
                         </Grid.RowDefinitions>
                         <TextBlock Text="Temperature monitoring" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <StackPanel Grid.Row="1" Spacing="2">
-                            <TextBlock x:Name="PawnIoStatusText" Text="PawnIO: checking..." FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                             <TextBlock x:Name="TemperatureStatusText" Text="Status: checking..." FontSize="12"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                         </StackPanel>
-                        <Button x:Name="SetupTemperaturesButton" Grid.Row="2" Content="Set up temperatures..." MinHeight="28" Padding="10,3"
+                        <Button x:Name="SetupTemperaturesButton" Grid.Row="2" Content="Configure..." MinHeight="28" Padding="10,3"
                                 IsEnabled="False" HorizontalAlignment="Left" Click="SetupTemperaturesButton_Click" />
                     </Grid>
                 </Border>
@@ -42,7 +40,7 @@
                         <TextBlock Text="SMART monitoring" FontWeight="SemiBold" />
                         <TextBlock x:Name="SmartStatusText" Grid.Row="1" Text="Status: checking..." FontSize="12" TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Button x:Name="SetupSmartButton" Grid.Row="2" Content="Set up SMART..." IsEnabled="False" MinHeight="28" Padding="10,3"
+                        <Button x:Name="SetupSmartButton" Grid.Row="2" Content="Configure..." IsEnabled="False" MinHeight="28" Padding="10,3"
                                 HorizontalAlignment="Left" Click="SetupSmartButton_Click" />
                     </Grid>
                 </Border>
@@ -54,8 +52,8 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <TextBlock Text="Disk monitoring" FontWeight="SemiBold" />
-                        <TextBlock Grid.Row="1" Text="Guided selection of disks and filesystems." FontSize="12" TextWrapping="Wrap" />
-                        <Button Grid.Row="2" Content="Coming soon" IsEnabled="False" MinHeight="28" Padding="10,3" />
+                        <TextBlock Grid.Row="1" Text="Coming soon" FontSize="12" TextWrapping="Wrap" />
+                        <Button Grid.Row="2" Content="Configure..." IsEnabled="False" MinHeight="28" Padding="10,3" HorizontalAlignment="Left" />
                     </Grid>
                 </Border>
                 <Border Grid.Row="1" Padding="10,8" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
@@ -69,7 +67,7 @@
                         <StackPanel Grid.Row="1" Spacing="2">
                             <TextBlock x:Name="PowerProfileSummaryText" Text="Status: checking..." FontSize="12" TextTrimming="CharacterEllipsis"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <TextBlock x:Name="PowerProfileMessageText" FontSize="12" TextTrimming="CharacterEllipsis" MinHeight="16"
+                            <TextBlock x:Name="PowerProfileMessageText" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
                         <Button x:Name="ConfigurePowerProfilesButton" Grid.Row="2" Content="Configure..." MinHeight="28" Padding="10,3"
@@ -87,10 +85,8 @@
                         <StackPanel Grid.Row="1" Spacing="2">
                             <TextBlock x:Name="ProxmoxStatusText" Text="Setup: checking..." FontSize="12" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <TextBlock Text="Hub and agent 0.22+ required" FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
-                        <Button x:Name="SetupProxmoxButton" Grid.Row="2" Content="Set up Proxmox..." MinHeight="28" Padding="10,3"
+                        <Button x:Name="SetupProxmoxButton" Grid.Row="2" Content="Configure..." MinHeight="28" Padding="10,3"
                                 IsEnabled="False" HorizontalAlignment="Left" Click="SetupProxmoxButton_Click" />
                     </Grid>
                 </Border>

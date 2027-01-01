@@ -27,16 +27,17 @@ public sealed partial class FeaturesPage
         try
         {
             var status = await _powerClient.GetPowerProfileStatusAsync();
-            PowerProfileSummaryText.Text = $"Status: {(status.Settings.Enabled ? "On" : "Off")} · {status.ActiveProfile}";
-            ToolTipService.SetToolTip(PowerProfileSummaryText, $"Power: {status.PowerSource} · Active: {status.ActiveProfile}");
-            PowerProfileMessageText.Text = status.Message;
-            ToolTipService.SetToolTip(PowerProfileMessageText, status.Message);
+            PowerProfileSummaryText.Text = !status.Available ? "Unavailable" : status.Settings.Enabled ? $"On · {status.ActiveProfile}" : "Off";
+            ToolTipService.SetToolTip(PowerProfileSummaryText, $"Power: {status.PowerSource}\n{status.Message}");
+            PowerProfileMessageText.Text = status.Available ? "" : status.Message;
+            PowerProfileMessageText.Visibility = status.Available ? Visibility.Collapsed : Visibility.Visible;
             ConfigurePowerProfilesButton.IsEnabled = status.Available && !_busy;
         }
         catch
         {
             PowerProfileSummaryText.Text = "Background service unavailable";
-            PowerProfileMessageText.Text = "Install this test build's background service to configure power profiles.";
+            PowerProfileMessageText.Text = "Repair the background service in Extra.";
+            PowerProfileMessageText.Visibility = Visibility.Visible;
             ToolTipService.SetToolTip(PowerProfileSummaryText, null);
             ToolTipService.SetToolTip(PowerProfileMessageText, PowerProfileMessageText.Text);
             ConfigurePowerProfilesButton.IsEnabled = false;
@@ -55,44 +56,39 @@ public sealed partial class FeaturesPage
             var draft = PowerProfilePolicy.Normalize(status.Settings);
             var enabled = new ToggleSwitch { IsOn = draft.Enabled, OnContent = "", OffContent = "", HorizontalAlignment = HorizontalAlignment.Right };
             AutomationProperties.SetName(enabled, "Automatic power profile switching");
-            var heading = new Grid { ColumnSpacing = 12 };
+            var heading = new Grid { ColumnSpacing = 12, MinWidth = 560 };
             heading.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
             heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-            heading.Children.Add(new TextBlock { Text = "Automatic switching", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            heading.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            heading.Children.Add(new TextBlock { Text = "Power profiles", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             Grid.SetColumn(enabled, 1); heading.Children.Add(enabled);
+            var help = new Button { Content = "?", MinWidth = 28, MinHeight = 28, Padding = new Thickness(4), VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(help, "Power profile help");
+            ToolTipService.SetToolTip(help, "Power profile help");
+            help.Flyout = new Flyout
+            {
+                Content = new TextBlock
+                {
+                    FontSize = 12, MaxWidth = 360, TextWrapping = TextWrapping.Wrap,
+                    Text = "Use normal (or blank) inherits your usual value. true/false are literal, including SKIP_* flags. Removing a row resets both columns.\n\n"
+                        + "New rows have editable suggestions. Each profile allows 12 overrides. For SMART_DEVICES and NICS, Disabled stores an empty value. Durations use 4h or 10m.\n\n"
+                        + "Changes wait for 30 seconds of stable power and may restart a running agent. Stopped agents stay stopped; other pending settings are not applied. Turning profiles off restores normal values.",
+                },
+            };
+            Grid.SetColumn(help, 2); heading.Children.Add(help);
             var error = new InfoBar { Severity = InfoBarSeverity.Error, IsOpen = false, IsClosable = false };
             var pawnIoLink = new HyperlinkButton { Content = "Get PawnIO", NavigateUri = new Uri("https://pawnio.eu/"), Visibility = Visibility.Collapsed };
             var editor = BuildPowerProfileEditor(draft);
-            var content = new StackPanel { Spacing = 12, MinWidth = 560 };
-            content.Children.Add(heading);
-            content.Children.Add(new TextBlock
-            {
-                Text = "Add an environment variable once, then set its battery and plugged-in values.", FontSize = 12, TextWrapping = TextWrapping.Wrap,
-            });
+            var content = new StackPanel { Spacing = 8, MinWidth = 560 };
+            content.Children.Add(error);
             content.Children.Add(editor.Content);
-            content.Children.Add(new TextBlock
-            {
-                Text = "Changes apply after 30 seconds of stable power and may restart the agent.",
-                FontSize = 12, TextWrapping = TextWrapping.Wrap,
-            });
-            content.Children.Add(new Expander
-            {
-                Header = "Help", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Content = new TextBlock
-                {
-                    FontSize = 12, TextWrapping = TextWrapping.Wrap,
-                    Text = "Use normal (or a blank value) keeps your usual setting. Removing a row resets both columns. Suggested pairs are editable before saving; each profile supports up to 12 overrides.\n\n"
-                        + "Names and true / false values match Environment Tables. SKIP_GPU=true and SKIP_WIFI=true skip their respective collectors; values are not inverted.\n\n"
-                        + "For SMART_DEVICES and NICS, Disabled stores an empty value; Custom lets you specify devices or interfaces. Durations use values such as 4h or 10m.\n\n"
-                        + "A stopped agent stays stopped. Other pending configuration edits are not applied. Turning profiles off restores normal collection settings.",
-                },
-            });
-            content.Children.Add(error); content.Children.Add(pawnIoLink);
+            content.Children.Add(pawnIoLink);
+            var scroll = new ScrollViewer { Content = content, MaxHeight = 490, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             var dialog = new ContentDialog
             {
-                XamlRoot = XamlRoot, Title = "Power profiles", PrimaryButtonText = "Save profiles", CloseButtonText = "Cancel",
+                XamlRoot = XamlRoot, Title = heading, PrimaryButtonText = "Save", CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.None,
-                Content = new ScrollViewer { Content = content, MaxHeight = 490, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
+                Content = scroll,
             };
             dialog.Resources["ContentDialogMaxWidth"] = 760d;
             if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accent) && accent is Style accentStyle) dialog.PrimaryButtonStyle = accentStyle;
@@ -115,6 +111,7 @@ public sealed partial class FeaturesPage
                 catch (Exception ex)
                 {
                     args.Cancel = true; error.Message = ex.Message; error.IsOpen = true;
+                    scroll.ChangeView(null, 0, null);
                 }
                 finally { deferral.Complete(); }
             };
@@ -139,37 +136,48 @@ public sealed partial class FeaturesPage
         var panel = new StackPanel { Spacing = 8 };
         var names = settings.Battery.Keys.Union(settings.PluggedIn.Keys, StringComparer.OrdinalIgnoreCase).ToList();
         var validations = new List<Func<string?>>();
-        var count = new TextBlock { FontSize = 12 };
         var header = RowGrid();
-        AddHeader("Environment variable", 0); AddHeader("On battery", 1); AddHeader("Plugged in", 2);
+        AddHeader("Variable", 0); AddHeader("On battery", 1); AddHeader("Plugged in", 2);
         void AddHeader(string text, int column)
         {
             var label = new TextBlock { Text = text, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
             Grid.SetColumn(label, column); header.Children.Add(label);
         }
-        var add = new Grid { ColumnSpacing = 8 };
+        var add = new Grid { ColumnSpacing = 8, Visibility = Visibility.Collapsed };
         add.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        add.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         add.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var picker = new ComboBox { PlaceholderText = "Choose an environment variable...", HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 300 };
         AutomationProperties.SetName(picker, "Environment variable to add to both power profiles");
         var button = new Button { Content = "Add", IsEnabled = false, MinHeight = 30, Padding = new Thickness(12, 3, 12, 3) };
         Grid.SetColumn(button, 1); add.Children.Add(picker); add.Children.Add(button);
+        var addLauncher = new Button { Content = "+ Add variable", MinHeight = 30, Padding = new Thickness(10, 3, 10, 3), HorizontalAlignment = HorizontalAlignment.Left };
+        var cancelAdd = new Button { Content = "×", Width = 30, MinWidth = 30, MinHeight = 30, Padding = new Thickness(4) };
+        AutomationProperties.SetName(cancelAdd, "Cancel adding a variable"); ToolTipService.SetToolTip(cancelAdd, "Cancel adding a variable");
+        Grid.SetColumn(cancelAdd, 2); add.Children.Add(cancelAdd);
+        void ShowAdd(bool show)
+        {
+            add.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            addLauncher.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+            if (show) { picker.Focus(FocusState.Programmatic); picker.IsDropDownOpen = true; }
+            else addLauncher.Focus(FocusState.Programmatic);
+        }
+        addLauncher.Click += (_, _) => ShowAdd(true);
+        cancelAdd.Click += (_, _) => ShowAdd(false);
         picker.SelectionChanged += (_, _) => button.IsEnabled = picker.SelectedItem is ComboBoxItem && names.Count < 24;
-        var rows = new StackPanel { Spacing = 8 };
+        var rows = new StackPanel { Spacing = 6 };
         var empty = new TextBlock { Text = "No overrides — normal settings are used.", FontSize = 13, Margin = new Thickness(0, 8, 0, 8) };
         panel.Children.Add(header);
         panel.Children.Add(empty);
         panel.Children.Add(new ScrollViewer { Content = rows, MaxHeight = 260, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        panel.Children.Add(count);
+        panel.Children.Add(addLauncher);
         panel.Children.Add(add);
-        panel.Children.Add(new TextBlock { Text = "Suggested pairs are editable. Use normal to keep your usual value.", FontSize = 12, TextWrapping = TextWrapping.Wrap });
         button.Click += (_, _) =>
         {
             if (picker.SelectedItem is not ComboBoxItem { Tag: string name } || names.Contains(name, StringComparer.OrdinalIgnoreCase) || names.Count >= 24) return;
             names.Add(name); PowerProfilePresentation.AddSuggestions(settings, name);
-            Render();
+            Render(); ShowAdd(false);
         };
-        void UpdateCount() => count.Text = $"Battery: {settings.Battery.Count}/12   ·   Plugged in: {settings.PluggedIn.Count}/12";
         void Render()
         {
             rows.Children.Clear(); validations.Clear();
@@ -194,7 +202,8 @@ public sealed partial class FeaturesPage
                 var item = new ComboBoxItem { Content = new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 }, Tag = name };
                 picker.Items.Add(item);
             }
-            picker.SelectedIndex = -1; button.IsEnabled = false; UpdateCount();
+            picker.SelectedIndex = -1; button.IsEnabled = false;
+            addLauncher.IsEnabled = picker.Items.Count > 0 && names.Count < 24;
         }
 
         FrameworkElement ValueEditor(string name, Dictionary<string, string> values, string source)
@@ -212,7 +221,6 @@ public sealed partial class FeaturesPage
                     if (select.SelectedItem is not string choice) return;
                     var raw = PowerProfilePresentation.IsBoolean(name) ? PowerProfilePresentation.BooleanValue(choice) : choice == PowerProfilePresentation.Normal ? null : choice;
                     if (raw is null) values.Remove(name); else values[name] = raw;
-                    UpdateCount();
                 };
                 return select;
             }
@@ -234,14 +242,13 @@ public sealed partial class FeaturesPage
                         case "Custom" when !string.IsNullOrWhiteSpace(text.Text): values[name] = text.Text; break;
                         default: values.Remove(name); break;
                     }
-                    UpdateCount();
                 }
                 mode.SelectionChanged += (_, _) => Update(); text.TextChanged += (_, _) => Update();
                 text.Visibility = value is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
                 validations.Add(() => mode.SelectedItem as string == "Custom" && string.IsNullOrWhiteSpace(text.Text) ? $"Enter a custom value for {name} ({source}), or choose Disabled / Use normal." : null);
                 return cell;
             }
-            text.TextChanged += (_, _) => { if (string.IsNullOrWhiteSpace(text.Text)) values.Remove(name); else values[name] = text.Text; UpdateCount(); };
+            text.TextChanged += (_, _) => { if (string.IsNullOrWhiteSpace(text.Text)) values.Remove(name); else values[name] = text.Text; };
             ToolTipService.SetToolTip(text, "Blank uses normal settings. Durations can use values such as 4h or 10m.");
             return text;
         }

@@ -18,6 +18,8 @@ public sealed partial class FeaturesPage
             if (File.Exists(ManagerPaths.ConfigPath)) await _configService.ValidateSavedConfigurationAsync();
             var config = await _configService.LoadAsync();
             var fingerprint = config.ApplyFingerprint();
+            var otherPending = config.LastAppliedFingerprint != fingerprint
+                || config.LastAppliedManagerTasksFingerprint != config.ManagerTasksFingerprint();
             var original = FeatureConfiguration.GetProxmoxSetup(config);
             var canApply = false;
             try
@@ -31,48 +33,61 @@ public sealed partial class FeaturesPage
             var url = new TextBox { Text = original.Url, PlaceholderText = "https://localhost:8006", MaxLength = 2048, MinHeight = 30 };
             var node = new TextBox { Text = original.Node, PlaceholderText = "Auto-detected", MaxLength = 253, MinHeight = 30 };
             var tls = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 30 };
-            tls.Items.Add(new ComboBoxItem { Content = "false — verify certificates (recommended)", Tag = "false" });
+            tls.Items.Add(new ComboBoxItem { Content = "false — verify certificates", Tag = "false" });
             tls.Items.Add(new ComboBoxItem { Content = "true — skip verification", Tag = "true" });
-            tls.Items.Add(new ComboBoxItem { Content = "Agent default (true — skips verification)", Tag = "" });
+            tls.Items.Add(new ComboBoxItem { Content = "Agent default (true)", Tag = "" });
             tls.SelectedIndex = original.InsecureTls switch { "false" => 0, "true" => 1, _ => original.Token.Length == 0 ? 0 : 2 };
             var risk = new CheckBox { Content = new TextBlock { Text = "I accept sending the API token without verified TLS.", FontSize = 12, TextWrapping = TextWrapping.Wrap }, Visibility = Visibility.Collapsed };
-            var warning = new TextBlock { Text = "Without verified TLS, an intercepted connection could expose the API token.", FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+            var warning = new TextBlock { Text = "Certificate checks are off; the API token could be exposed.", FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+            var certificateStatus = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
             var error = new InfoBar { IsOpen = false, IsClosable = false, Severity = InfoBarSeverity.Error };
             string TlsValue() => (tls.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
             bool NeedsConsent() => FeatureConfiguration.ProxmoxNeedsTlsConsent(token.Password, url.Text, TlsValue());
             void ShowRisk()
             {
                 var visible = NeedsConsent() ? Visibility.Visible : Visibility.Collapsed;
-                risk.Visibility = warning.Visibility = visible;
+                var clearing = original.Token.Length > 0 && string.IsNullOrWhiteSpace(token.Password);
+                risk.Visibility = visible;
+                warning.Visibility = clearing ? Visibility.Visible : visible;
+                warning.Text = clearing ? "Saving with an empty token removes this Proxmox setup."
+                    : "Certificate checks are off; the API token could be exposed.";
                 risk.IsChecked = false;
+                certificateStatus.Text = FeatureConfiguration.ProxmoxCertificateCheckSummary(url.Text, TlsValue());
             }
             token.PasswordChanged += (_, _) => ShowRisk();
             url.TextChanged += (_, _) => ShowRisk();
             tls.SelectionChanged += (_, _) => ShowRisk();
             ShowRisk();
             var panel = new StackPanel { Spacing = 10, MinWidth = 440 };
-            panel.Children.Add(new TextBlock
+            panel.Children.Add(error);
+            panel.Children.Add(Field("PROXMOX_URL", url));
+            panel.Children.Add(Field("PROXMOX_TOKEN", token));
+            panel.Children.Add(certificateStatus);
+            var advanced = new StackPanel { Spacing = 10 };
+            advanced.Children.Add(Field("PROXMOX_NODE", node));
+            advanced.Children.Add(Field("PROXMOX_INSECURE_TLS", tls));
+            panel.Children.Add(new Expander
             {
-                Text = "This agent reads the Proxmox API. Guests appear under this existing system in Beszel, not as new hosts. For node metrics and guests together, run an agent on the Proxmox node.",
-                FontSize = 12, TextWrapping = TextWrapping.Wrap,
+                Header = "Advanced", IsExpanded = false, Content = advanced,
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             });
-            AddField("PROXMOX_TOKEN", token, "Use a read-only PVEAuditor token: USER@REALM!TOKENID=SECRET. Clearing it removes this Proxmox setup.");
-            AddField("PROXMOX_URL", url, "On this Windows machine, use the remote node's HTTPS address. Blank uses localhost:8006.");
-            AddField("PROXMOX_NODE", node);
-            AddField("PROXMOX_INSECURE_TLS", tls, "Verified TLS requires a certificate trusted by Windows. CA_CERT_FILE only affects the Hub connection.");
+            // Risk and consent never live inside the collapsed Advanced section.
             panel.Children.Add(warning); panel.Children.Add(risk);
-            panel.Children.Add(new HyperlinkButton { Content = "Proxmox setup guide", NavigateUri = new Uri("https://beszel.dev/guide/proxmox"), Padding = new Thickness(0) });
-            panel.Children.Add(new TextBlock
+            if (!canApply) panel.Children.Add(new TextBlock
             {
-                Text = canApply ? "Save and apply restarts the agent and applies all saved pending settings. Hub and agent 0.22+ are required."
-                    : "Save setup now, then install/update the agent to 0.22+ and use Apply settings. The Hub must also be 0.22+.",
-                FontSize = 12, TextWrapping = TextWrapping.Wrap,
+                Text = "Agent 0.22+ required to apply.", FontSize = 12, TextWrapping = TextWrapping.Wrap,
             });
-            panel.Children.Insert(1, error);
+            var title = new Grid { ColumnSpacing = 12, MinWidth = 440 };
+            title.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+            title.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            title.Children.Add(new TextBlock { Text = "Proxmox", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            var tutorial = new HyperlinkButton { Content = "Tutorial ↗", NavigateUri = new Uri("https://beszel.dev/guide/proxmox"), Padding = new Thickness(0), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tutorial, "Open official Proxmox tutorial");
+            Grid.SetColumn(tutorial, 1); title.Children.Add(tutorial);
             var scroll = new ScrollViewer { Content = panel, MaxHeight = 460, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             var dialog = new ContentDialog
             {
-                XamlRoot = XamlRoot, Title = "Proxmox monitoring", PrimaryButtonText = "Save setup",
+                XamlRoot = XamlRoot, Title = title, PrimaryButtonText = "Save",
                 SecondaryButtonText = canApply ? "Save and apply" : "", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.None,
                 Content = scroll,
             };
@@ -104,22 +119,30 @@ public sealed partial class FeaturesPage
             dialog.SecondaryButtonClick += async (_, args) => await SaveAsync(args);
             var result = await dialog.ShowAsync();
             if (result == ContentDialogResult.None) return;
-            var applySucceeded = result == ContentDialogResult.Secondary && await App.MainWindow.ApplySettingsWithResultAsync();
+            var shouldApply = result == ContentDialogResult.Secondary;
+            if (shouldApply && otherPending)
+            {
+                shouldApply = await new ContentDialog
+                {
+                    XamlRoot = XamlRoot, Title = "Apply all pending settings?",
+                    Content = "This may restart the agent and includes other saved changes.",
+                    PrimaryButtonText = "Apply", CloseButtonText = "Save only", DefaultButton = ContentDialogButton.Close,
+                }.ShowAsync() == ContentDialogResult.Primary;
+            }
+            var applySucceeded = shouldApply && await App.MainWindow.ApplySettingsWithResultAsync();
             var saved = await _configService.LoadAsync();
             var applied = applySucceeded && saved.LastAppliedFingerprint == saved.ApplyFingerprint();
-            ShowStatus(applied ? InfoBarSeverity.Success : result == ContentDialogResult.Secondary ? InfoBarSeverity.Warning : InfoBarSeverity.Informational,
+            ShowStatus(applied ? InfoBarSeverity.Success : shouldApply ? InfoBarSeverity.Warning : InfoBarSeverity.Informational,
                 applied ? "Proxmox settings applied" : "Proxmox setup saved, not applied",
-                applied ? "Check the existing system's page in Beszel Hub for guest data. No new hosts were created or API connectivity verified."
-                    : "Use Apply settings after agent setup/update. Collection has not been verified.");
+                applied ? "Check Beszel Hub for guest data." : "Apply when ready.");
 
-            void AddField(string name, FrameworkElement editor, string? hint = null)
+            static StackPanel Field(string name, FrameworkElement editor)
             {
                 var field = new StackPanel { Spacing = 4 };
                 field.Children.Add(new TextBlock { Text = name, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(editor, name);
                 field.Children.Add(editor);
-                if (hint is not null) field.Children.Add(new TextBlock { Text = hint, FontSize = 12, TextWrapping = TextWrapping.Wrap });
-                panel.Children.Add(field);
+                return field;
             }
         }
         catch (Exception ex)

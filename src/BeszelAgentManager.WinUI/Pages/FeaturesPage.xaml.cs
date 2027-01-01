@@ -23,19 +23,17 @@ public sealed partial class FeaturesPage : Page
         try
         {
             var config = await _configService.LoadAsync();
-            ProxmoxStatusText.Text = FeatureConfiguration.GetProxmoxSetup(config).Token.Length == 0 ? "Setup: Not configured"
-                : config.LastAppliedFingerprint == config.ApplyFingerprint() ? "Setup: Applied; check Hub" : "Setup: Pending Apply";
-            SmartStatusText.Text = FeatureConfiguration.IsSmartDisabled(config) ? "Discovery: Disabled"
-                : FeatureConfiguration.HasManualSmartDevices(config) ? "Discovery: Automatic + configured devices"
-                : "Discovery: Automatic";
+            ProxmoxStatusText.Text = FeatureConfiguration.GetProxmoxSetup(config).Token.Length == 0 ? "Not configured"
+                : config.LastAppliedFingerprint == config.ApplyFingerprint() ? "Configured" : "Pending changes";
+            SmartStatusText.Text = FeatureConfiguration.IsSmartDisabled(config) ? "Disabled"
+                : FeatureConfiguration.HasManualSmartDevices(config) ? "Automatic + manual" : "Automatic";
             var installed = PawnIoPrerequisite.IsInstalled();
-            PawnIoStatusText.Text = installed ? "PawnIO: Installed" : "PawnIO: Installation required";
             TemperatureStatusText.Text = !FeatureConfiguration.IsLhmEnabled(config)
-                ? "Status: Disabled"
-                : !installed ? "Status: PawnIO required"
+                ? "Disabled"
+                : !installed ? "PawnIO required"
                 : config.LastAppliedFingerprint == config.ApplyFingerprint()
-                    ? "Status: Enabled"
-                    : "Status: Pending setup";
+                    ? "Enabled" : "Pending changes";
+            ToolTipService.SetToolTip(TemperatureStatusText, installed ? "PawnIO installed" : "PawnIO is required for LHM");
         }
         catch (Exception ex)
         {

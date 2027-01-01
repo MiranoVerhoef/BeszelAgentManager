@@ -15,6 +15,11 @@ internal static partial class FeatureConfiguration
     public static bool ProxmoxNeedsTlsConsent(string token, string url, string? insecureTls) => !string.IsNullOrWhiteSpace(token)
         && (insecureTls != "false" || url.Trim().StartsWith("http://", StringComparison.OrdinalIgnoreCase));
 
+    public static string ProxmoxCertificateCheckSummary(string url, string? insecureTls) =>
+        url.Trim().StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? "Certificate checks: Off (HTTP)"
+        : insecureTls == "false" ? "Certificate checks: On"
+        : insecureTls == "true" ? "Certificate checks: Off" : "Certificate checks: Off (agent default)";
+
     // Read the same active/custom settings as the service builder, not a second store.
     public static ProxmoxSetupValues GetProxmoxSetup(AgentConfig config) => new(
         ReadProxmoxValue(config, "PROXMOX_TOKEN"), ReadProxmoxValue(config, "PROXMOX_URL"),

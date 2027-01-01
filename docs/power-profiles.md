@@ -7,6 +7,9 @@ picker show the raw environment names, just like Environment Tables. Switches us
 **true / false / Use normal** literally: `SKIP_GPU=true` skips GPU collection.
 No friendly-name inversion is applied. Existing saved values are unchanged.
 The compact Power profiles tile matches the temperature/SMART cards.
+The dialog keeps the editable two-column table without explanatory paragraphs or
+idle counters. Use **+ Add variable** to open the picker and **?** for help. Faults
+and validation errors are still displayed when relevant.
 New common switches and intervals get editable paired suggestions; adding a row
 does not enable profiles or apply anything until Save. Existing saved values
 are preserved. Unlisted/normal values inherit the baseline; removing a row
@@ -106,7 +109,7 @@ environment. After a service restart, saved profiles and baseline are retained.
    mutation. Add one switch and confirm both suggested columns are visible; change
    either independently. SKIP_GPU=true and SKIP_WIFI=true must remain literal true
    values when reopening and saving; the variable picker must show raw names.
-   Help should expand without a horizontal scrollbar. Regression coverage still
+   Help should open from **?** without a horizontal scrollbar. Regression coverage still
    rejects invalid booleans and injected/control-character values at the broker.
 8. Leave a harmless normal configuration edit pending (do not use a production
    secret for this test). Switch profiles and verify only selected overrides change.
